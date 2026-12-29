@@ -249,7 +249,7 @@ PluginComponent {
         const a = lastAnchor;
         const screen = a?.screen ?? CompositorService.getFocusedScreen() ?? Quickshell.screens[0] ?? null;
         if (a && screen)
-            view.setTriggerPosition(a.x, a.y, a.width, a.section ?? 0, screen, a.position ?? 0, a.thickness ?? 0, a.spacing ?? 0, a.config ?? null);
+            view.setTriggerPosition(a.x, a.y, a.width, a.section ?? 0, screen, a.position ?? 0, a.thickness ?? 0, a.spacing ?? 0, a.config ?? null, a.item ?? null);
         else
             view.centerOn(screen);
     }

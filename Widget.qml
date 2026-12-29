@@ -21,17 +21,11 @@ PluginComponent {
     // "tertiary" default), error colour on a failed check.
     readonly property color pillColor: hasError ? Theme.error : (count > 0 ? Theme.tertiary : Theme.surfaceText)
 
-    // pillClickAction is safe here: no popoutContent is declared, so the
-    // developer-guide pitfall (triggerPopout looping into pillClickAction)
-    // cannot occur. Left click opens the daemon-owned panel.
     function preparePanelAnchor() {
-        if (!daemon)
+        const anchor = root.pillAnchor();
+        if (!anchor)
             return;
-        const pos = mapToItem(null, 0, 0);
-        const screen = parentScreen || Quickshell.screens[0];
-        const edge = axis?.edge === "left" ? 2 : axis?.edge === "right" ? 3 : axis?.edge === "bottom" ? 1 : 0;
-        const trigger = SettingsData.getPopupTriggerPosition(pos, screen, barThickness, width, barSpacing, edge, barConfig);
-        daemon.setAnchor(root, trigger.x, trigger.y, trigger.width, section, screen, edge, barThickness, barSpacing, barConfig);
+        daemon.setAnchor(root, anchor.trigger.x, anchor.trigger.y, anchor.trigger.width, anchor.section ?? root.section, anchor.screen, anchor.position, anchor.thickness, anchor.spacing, anchor.config);
     }
 
     pillClickAction: () => {
@@ -103,10 +97,13 @@ PluginComponent {
                 }
             }
 
+            // No accepted buttons: the pill's own MouseArea below handles the
+            // click (pillClickAction); this one only tracks hover for the
+            // tooltip and must not swallow the press.
             MouseArea {
                 anchors.fill: parent
+                acceptedButtons: Qt.NoButton
                 hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
                 onEntered: tooltipTimer.restart()
                 onExited: pillTooltip.hide()
             }
@@ -146,8 +143,8 @@ PluginComponent {
 
             MouseArea {
                 anchors.fill: parent
+                acceptedButtons: Qt.NoButton
                 hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
                 onEntered: tooltipTimer.restart()
                 onExited: pillTooltip.hide()
             }
