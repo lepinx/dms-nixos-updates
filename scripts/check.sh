@@ -10,7 +10,16 @@
 #
 #   check.sh [--flake-dir DIR] [--configuration NAME] [--packages 0|1]
 #            [--token-file PATH] [--ignored-inputs "a,b,c"]
-#            [--result-file PATH]
+#            [--result-file PATH] [--lock-ttl MINUTES] [--lock-cache PATH]
+#
+# The resolved upstream lock is cached and reused for --lock-ttl minutes
+# (default 60, 0 = always resolve), so repeated checks skip nix flake update
+# and stay fast. The cache lives next to the result file as resolved.lock,
+# overridable with --lock-cache; it never lives inside the flake directory.
+# Without a result file there is nowhere durable to keep it and every run
+# resolves anew. Resolving a fresh lock downloads and evaluates the new
+# nixpkgs revision, which can take a few minutes; a cached check takes
+# seconds.
 #
 # Prints one JSON object on stdout (valid even on partial failures) and, when
 # --result-file is given, writes the same object there — but only when the
@@ -38,6 +47,11 @@
 #     "keys": ["input:nixpkgs:def5678", "pkg:brave:1.98.60"],
 #       one key per pending row, for notify-once-per-fresh-update bookkeeping
 #     "fresh": true,                  keys not present in the previous result
+#     "lockCached": true,             the updated lock was reused from the
+#                                      cache (within the TTL) instead of
+#                                      freshly resolved
+#     "lockAgeMinutes": 12,           cache age in whole minutes, or null on
+#                                      a fresh resolution
 #     "error": null,                  or {"code": "...", "message": "..."}
 #     "checkedAt": "2025-12-28T10:00:00Z"
 #   }
@@ -67,6 +81,8 @@ packages=1
 tokenfile=""
 ignored_inputs=""
 result_file=""
+lock_ttl=60
+lock_cache=""
 
 err=""
 tmp=""
@@ -74,7 +90,7 @@ tmp=""
 usage() {
 	printf 'usage: check.sh [--flake-dir DIR] [--configuration NAME] [--packages 0|1]\n' >&2
 	printf '                [--token-file PATH] [--ignored-inputs "a,b,c"]\n' >&2
-	printf '                [--result-file PATH]\n' >&2
+	printf '                [--result-file PATH] [--lock-ttl MINUTES] [--lock-cache PATH]\n' >&2
 }
 
 die_usage() {
@@ -91,7 +107,7 @@ emit_error() {
 	local stripped_code stripped_msg
 	stripped_code=$(printf '%s' "$1" | tr -d '\000-\037\177' | sed 's/["\\]//g')
 	stripped_msg=$(printf '%s' "$2" | tr -d '\000-\037\177' | sed 's/["\\]//g')
-	printf '{"count":0,"packages":[],"inputs":[],"keys":[],"fresh":false,"error":{"code":"%s","message":"%s"},"checkedAt":"%s"}\n' \
+	printf '{"count":0,"packages":[],"inputs":[],"keys":[],"lockCached":false,"lockAgeMinutes":null,"fresh":false,"error":{"code":"%s","message":"%s"},"checkedAt":"%s"}\n' \
 		"$stripped_code" "$stripped_msg" \
 		"$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 	exit 0
@@ -131,6 +147,17 @@ while [ $# -gt 0 ]; do
 	--result-file)
 		[ $# -ge 2 ] || die_usage "--result-file requires a value"
 		result_file=$2
+		shift 2
+		;;
+	--lock-ttl)
+		[ $# -ge 2 ] || die_usage "--lock-ttl requires a value"
+		case "$2" in '' | *[!0-9]*) die_usage "--lock-ttl must be a non-negative integer (minutes)" ;; esac
+		lock_ttl=$2
+		shift 2
+		;;
+	--lock-cache)
+		[ $# -ge 2 ] || die_usage "--lock-cache requires a value"
+		lock_cache=$2
 		shift 2
 		;;
 	--help | -h)
@@ -212,6 +239,11 @@ tmp=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/nixos-updates.XXXXXX") || \
 trap 'rm -rf -- "$tmp"' EXIT
 err="$tmp/stderr"
 
+# Where the resolved upstream lock is cached: next to the result file by
+# default (outside the flake; the default /etc/nixos is resolved above),
+# overridable, and a per-run temp file without a result file so that path
+# keeps resolving on every run.
+
 # Every nix call has a time limit (6 minutes; the whole script tops out at
 # three calls = 18 minutes, within the daemon's 20-minute kill) and no stdin.
 # Settings that would widen what the not-yet-accepted input code can do are
@@ -234,6 +266,23 @@ run_nix() {
 
 error_code=""
 error_msg=""
+
+if [ -n "$lock_cache" ]; then
+	cache_path=$lock_cache
+elif [ -n "$result_file" ]; then
+	cache_path="$(dirname -- "$result_file")/resolved.lock"
+else
+	cache_path=$tmp/resolved.lock
+fi
+case "$(readlink -m -- "$cache_path" 2>/dev/null)" in
+"$flake_dir" | "$flake_dir"/*)
+	emit_error "internal" "the lock cache must live outside the flake directory"
+	;;
+esac
+
+lock_file=""
+lock_cached=false
+lock_age_min=""
 
 # nix flake update, with the token if there is one. The token goes through the
 # environment of this one process, never onto a command line (where every user
@@ -291,14 +340,15 @@ apply_expr='c: let
   home = if homeUsers.success then builtins.concatMap (u: list (u.home.packages or [ ])) homeUsers.value else [ ];
 in builtins.concatMap pkg (list c.environment.systemPackages ++ (if kernel.success then [ kernel.value ] else [ ]) ++ home)'
 
-# Evaluates a package list into $2, on the current side (old) or the updated
+# evaluates a package list into $2, on the current side (old) or the updated
 # one (new). Always both sides with the configuration as it is now, so that an
 # edit of the configuration never looks like an update; Nix's own caches keep
-# this cheap when nothing changed. The updated side uses the new lock file.
+# this cheap when nothing changed. The updated side uses the resolved lock,
+# freshly updated or from the cache.
 evaluate() {
 	side=$1
 	result=$2
-	[ "$side" = new ] && lock="$tmp/new.lock" || lock="$flake_dir/flake.lock"
+	[ "$side" = new ] && lock="$lock_file" || lock="$flake_dir/flake.lock"
 	set -- --reference-lock-file "$lock"
 	if run_nix 6 eval --json --no-write-lock-file "$@" \
 		"$flake_dir#nixosConfigurations.\"$configuration\".config" --apply "$apply_expr" >"$result.tmp" 2>"$err"; then
@@ -316,28 +366,59 @@ if [ ! -f "$flake_dir/flake.lock" ]; then
 	error_code="no-lock"
 	error_msg="no flake.lock in $flake_dir"
 else
-	if ! update_lock; then
-		error_code="lock"
-		error_msg=$(grep -m 1 'error:' "$err" | tr '\n\t' '  ' | cut -c1-300)
-		[ -n "$(printf '%s' "$error_msg" | tr -d '[:space:]')" ] || error_msg="nix flake update failed"
-	elif stale_lock; then
-		error_code="lock"
-		error_msg="$ERROR_MSG"
-	elif [ ! -s "$tmp/new.lock" ]; then
-		error_code="lock"
-		error_msg="nix flake update produced no lock file"
+	# A cached resolved lock within the TTL stands in for nix flake update:
+	# the expensive step (downloading and evaluating a new nixpkgs revision)
+	# is only paid once per TTL, not on every check.
+	if [ "$lock_ttl" -gt 0 ] && [ -s "$cache_path" ]; then
+		now_s=$(date +%s)
+		mtime=$(stat -c %Y -- "$cache_path" 2>/dev/null) || mtime=""
+		age=$((now_s - ${mtime:-0}))
+		if [ "$age" -ge 0 ] && [ "$age" -le $((lock_ttl * 60)) ]; then
+			lock_file=$cache_path
+			lock_cached=true
+			lock_age_min=$((age / 60))
+		fi
+	fi
+
+	if [ -z "$lock_file" ]; then
+		if ! update_lock; then
+			error_code="lock"
+			error_msg=$(grep -m 1 'error:' "$err" | tr '\n\t' '  ' | cut -c1-300)
+			[ -n "$(printf '%s' "$error_msg" | tr -d '[:space:]')" ] || error_msg="nix flake update failed"
+		elif stale_lock; then
+			error_code="lock"
+			error_msg="$ERROR_MSG"
+		elif [ ! -s "$tmp/new.lock" ]; then
+			error_code="lock"
+			error_msg="nix flake update produced no lock file"
+		else
+			lock_file=$tmp/new.lock
+			# Install the freshly resolved lock as the next run's cache,
+			# atomically and only after the whole resolution succeeded.
+			if [ "$cache_path" != "$tmp/new.lock" ]; then
+				cache_dir=$(dirname -- "$cache_path")
+				mkdir -p -- "$cache_dir" 2>/dev/null || cache_dir=""
+				if [ -n "$cache_dir" ] \
+					&& cp -- "$tmp/new.lock" "$cache_path.tmp" 2>/dev/null \
+					&& mv -f -- "$cache_path.tmp" "$cache_path" 2>/dev/null; then
+					:
+				else
+					rm -f -- "$cache_path.tmp"
+				fi
+			fi
+		fi
 	fi
 
 	if [ -z "$error_code" ]; then
 		same=1
-		cmp -s "$flake_dir/flake.lock" "$tmp/new.lock" || same=0
+		cmp -s "$flake_dir/flake.lock" "$lock_file" || same=0
 
 		# Direct inputs whose locked content differs, as jq over the two locks.
 		# Inputs that follow another one (lists in the lock) are left out, they
 		# show up under that one. Ignored inputs are matched by exact name.
 		if ! inputs_json=$(jq -n \
 			--slurpfile old "$flake_dir/flake.lock" \
-			--slurpfile new "$tmp/new.lock" \
+			--slurpfile new "$lock_file" \
 			--arg ignored "$ignored_inputs" '
 			def creds: gsub("//[^/@]*@"; "//");
 			# Only plain http(s) URLs pass: a host, then an optional port or a
@@ -519,6 +600,11 @@ fi
 
 checkedAt=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
+lock_cached_json=false
+[ "$lock_cached" = true ] && lock_cached_json=true
+lock_age_json=null
+[ -n "$lock_age_min" ] && lock_age_json=$lock_age_min
+
 # One key per pending row, compared against the previous result to notify only
 # about updates not seen before (the reference service's updateKeys/notifyNew).
 # The result file is only overwritten by a complete, healthy result, so a
@@ -527,11 +613,14 @@ result=$(jq -n \
 	--argjson packages "$packages_json" \
 	--argjson inputs "$inputs_json" \
 	--argjson error "$error_json" \
-	--arg checkedAt "$checkedAt" '
+	--arg checkedAt "$checkedAt" \
+	--argjson lockCached "$lock_cached_json" \
+	--argjson lockAgeMinutes "$lock_age_json" '
 	{count: (($packages | length) + ($inputs | length)),
 	 packages: $packages, inputs: $inputs,
 	 keys: ([($inputs[] | "input:" + .name + ":" + .newRev),
 	         ($packages[] | "pkg:" + .name + ":" + .new)] | sort),
+	 lockCached: $lockCached, lockAgeMinutes: $lockAgeMinutes,
 	 error: $error, checkedAt: $checkedAt}')
 
 # fresh is computed against the previous result BEFORE the file is overwritten

@@ -18,6 +18,14 @@ PluginComponent {
         const parsed = parseInt(pluginData.checkIntervalHours, 10);
         return (isNaN(parsed) || parsed < 1) ? 6 : Math.min(parsed, 168);
     }
+    // Minutes the resolved upstream lock is reused before re-resolving
+    // (0 = always resolve), clamped like checkIntervalHours.
+    readonly property int lockTtlMinutes: {
+        const parsed = parseInt(pluginData.lockTtlMinutes, 10);
+        if (isNaN(parsed) || parsed < 0)
+            return 60;
+        return Math.min(parsed, 1440);
+    }
     readonly property string updateCommand: String(pluginData.updateCommand ?? "")
     readonly property bool checkPackages: (pluginData.checkPackages ?? true) === true
     readonly property bool notify: (pluginData.notify ?? true) === true
@@ -87,6 +95,7 @@ PluginComponent {
                 "--packages", checkPackages ? "1" : "0",
                 "--token-file", githubTokenFile,
                 "--ignored-inputs", ignoredInputs,
+                "--lock-ttl", String(lockTtlMinutes),
                 "--result-file", stateFile];
     }
 

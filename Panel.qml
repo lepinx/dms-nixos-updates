@@ -162,12 +162,13 @@ Item {
                         maximumLineCount: 3
                     }
 
-                    // While a check runs (the first one after an input bump
-                    // can take a while), explain why instead of looking hung.
+                    // While a check runs, explain why instead of looking
+                    // hung: refreshing the lock downloads and evaluates a
+                    // new nixpkgs revision, a cached check does not.
                     StyledText {
                         Layout.fillWidth: true
                         visible: root.daemon?.checking ?? false
-                        text: "After an input bump the first check downloads and evaluates the new revision; this can take a minute or two."
+                        text: "A check that refreshes the upstream lock downloads and evaluates the new nixpkgs revision and can take a few minutes; with the cached lock it takes seconds."
                         font.pixelSize: Theme.fontSizeSmall
                         color: Theme.withAlpha(Theme.surfaceVariantText, 0.7)
                         wrapMode: Text.Wrap

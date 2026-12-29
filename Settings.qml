@@ -16,6 +16,7 @@ PluginSettings {
         "flakeDir": "/etc/nixos",
         "nixosConfiguration": "",
         "checkIntervalHours": 6,
+        "lockTtlMinutes": 60,
         "updateCommand": "",
         "checkPackages": true,
         "notify": true,
@@ -40,6 +41,7 @@ PluginSettings {
     property string flakeDir: defaults.flakeDir
     property string nixosConfiguration: defaults.nixosConfiguration
     property int checkIntervalHours: defaults.checkIntervalHours
+    property int lockTtlMinutes: defaults.lockTtlMinutes
     property string updateCommand: defaults.updateCommand
     property bool checkPackages: defaults.checkPackages
     property bool notify: defaults.notify
@@ -50,6 +52,10 @@ PluginSettings {
         flakeDir = loadValue("flakeDir", defaults.flakeDir);
         nixosConfiguration = loadValue("nixosConfiguration", defaults.nixosConfiguration);
         checkIntervalHours = parseInt(loadValue("checkIntervalHours", defaults.checkIntervalHours), 10) || defaults.checkIntervalHours;
+        // 0 is a valid TTL (always re-resolve), so the falsy shortcut above
+        // does not apply here: parse and clamp instead.
+        const lockTtl = parseInt(loadValue("lockTtlMinutes", defaults.lockTtlMinutes), 10);
+        lockTtlMinutes = (isNaN(lockTtl) || lockTtl < 0) ? defaults.lockTtlMinutes : Math.min(lockTtl, 1440);
         updateCommand = loadValue("updateCommand", defaults.updateCommand);
         checkPackages = loadValue("checkPackages", defaults.checkPackages) === true;
         notify = loadValue("notify", defaults.notify) === true;
@@ -152,6 +158,32 @@ PluginSettings {
                     root.checkIntervalHours = finalValue;
                     root.save("checkIntervalHours", finalValue);
                 }
+            }
+
+            SettingsSliderRow {
+                text: "Lock cache TTL"
+                value: root.lockTtlMinutes
+                minimum: 0
+                maximum: 1440
+                step: 1
+                unit: "m"
+                modified: root.lockTtlMinutes !== root.defaults.lockTtlMinutes
+                resetByKeys: false
+                onResetRequested: {
+                    root.lockTtlMinutes = root.defaults.lockTtlMinutes;
+                    root.save("lockTtlMinutes", root.defaults.lockTtlMinutes);
+                }
+                onSliderDragFinished: finalValue => {
+                    root.lockTtlMinutes = finalValue;
+                    root.save("lockTtlMinutes", finalValue);
+                }
+            }
+
+            SettingsNoteRow {
+                noteIconName: "info"
+                tint: Theme.primary
+                tintBackground: Theme.withAlpha(Theme.primary, 0.08)
+                text: "Minutes a resolved upstream lock is reused before checking again; 0 always re-resolves. A check that reuses the cache takes seconds, one that refreshes the lock can take a few minutes."
             }
 
             SettingsToggleRow {

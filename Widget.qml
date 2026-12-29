@@ -22,6 +22,30 @@ PluginComponent {
     // "tertiary" default), error colour on a failed check.
     readonly property color pillColor: hasError ? Theme.error : (count > 0 ? Theme.tertiary : Theme.surfaceText)
 
+    // Hover state of the pill MouseAreas: the tooltip may only appear while
+    // the pointer is actually over the pill. The delay timer is stopped and
+    // the tooltip hidden on exit — otherwise the timer could fire later and
+    // pop the bubble with the pointer long gone.
+    property bool hovered: false
+
+    function hideTooltip() {
+        tooltipTimer.stop();
+        root.hovered = false;
+        pillTooltip.hide();
+    }
+
+    onVisibleChanged: {
+        if (!visible)
+            hideTooltip();
+    }
+
+    // surfaceLive drops when the bar surface goes away or the widget is
+    // hidden; the tooltip must not outlive it.
+    onSurfaceLiveChanged: {
+        if (!surfaceLive)
+            hideTooltip();
+    }
+
     function preparePanelAnchor() {
         const anchor = root.pillAnchor();
         if (!anchor)
@@ -48,8 +72,18 @@ PluginComponent {
         onTriggered: root.presentTooltip()
     }
 
+    // While the tooltip is open the reason can change (the elapsed seconds of
+    // a running check); update the text in place instead of freezing a
+    // stale number.
+    onReasonChanged: {
+        if (pillTooltip.shown)
+            pillTooltip.text = reason;
+    }
+
     function presentTooltip() {
-        if (reason === "" || !surfaceLive)
+        // Only over the pill, on a live surface: a timer that fired after the
+        // pointer left (or a hidden widget) must not pop the bubble.
+        if (!root.hovered || !root.visible || !surfaceLive || reason === "")
             return;
         const anchor = root.pillAnchor();
         if (!anchor)
@@ -107,8 +141,11 @@ PluginComponent {
                 acceptedButtons: Qt.NoButton
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onEntered: tooltipTimer.restart()
-                onExited: pillTooltip.hide()
+                onEntered: {
+                    root.hovered = true;
+                    tooltipTimer.restart();
+                }
+                onExited: root.hideTooltip()
             }
         }
     }
@@ -149,8 +186,11 @@ PluginComponent {
                 acceptedButtons: Qt.NoButton
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onEntered: tooltipTimer.restart()
-                onExited: pillTooltip.hide()
+                onEntered: {
+                    root.hovered = true;
+                    tooltipTimer.restart();
+                }
+                onExited: root.hideTooltip()
             }
         }
     }

@@ -29,7 +29,7 @@ The original MIT licence applies to this port.
 | --- | --- |
 | `plugin.json` | Manifest: composite plugin (`daemon` + `widget`), settings, permissions |
 | `Settings.qml` | Settings page (flakes dir, configuration, interval, update command, …) |
-| `scripts/check.sh` | The check: writes nothing outside its temp dir and the state file, prints the JSON contract |
+| `scripts/check.sh` | The check: writes nothing outside its temp dir, the state file and the lock cache, prints the JSON contract |
 | `Daemon.qml` | Scheduling, state, notification, IPC, owns the panel and the details view |
 | `Widget.qml` | Bar pill: snowflake glyph + count |
 | `Panel.qml` | Compact DPopout panel: preview rows (capped), Check now / Update / Clean up |
@@ -42,6 +42,7 @@ The original MIT licence applies to this port.
 | `flakeDir` | folder | `/etc/nixos` | Flake directory to check (symlinks resolved) |
 | `nixosConfiguration` | string | `""` | NixOS configuration name; empty = the current hostname |
 | `checkIntervalHours` | int (1–168) | `6` | Hours between automatic checks |
+| `lockTtlMinutes` | int (0–1440) | `60` | Minutes a resolved upstream lock is reused before re-resolving; `0` always re-resolves |
 | `updateCommand` | string | `""` | Command the panel's **Update** button runs, inside the flake directory; while it is empty the button is disabled |
 | `checkPackages` | bool | `true` | Evaluate `environment.systemPackages`, the kernel and the Home Manager users' `home.packages` under both locks |
 | `notify` | bool | `true` | Desktop notification once per fresh result with `count > 0` |
@@ -55,6 +56,26 @@ exactly one line matching `[A-Za-z0-9_]+` (a second line is refused as
 `token_format`). On refusal the check reports the code (`token_missing`,
 `token_format`, `token_owner`, `token_mode`, `token_in-flake`) instead of
 running.
+
+## Lock cache
+
+The lock the update would produce is cached next to the state file, as
+`<state dir>/resolved.lock` (`--lock-cache` overrides the path; it is never
+placed inside the flake directory and `flake.lock` stays untouched on every
+path). A check reuses the cached lock for `lockTtlMinutes` (default 60, `0`
+always re-resolves): only once the cache is older than the TTL does the check
+run `nix flake update` again and install the freshly resolved lock as the new
+cache.
+
+The split matters because the two paths differ in cost by orders of
+magnitude: a check against the cached lock evaluates your configuration and
+takes seconds, while refreshing the lock makes Nix download and evaluate the
+new nixpkgs revision, which can take a few minutes. The first check after the
+TTL expires pays that cost — the panel hints at it while the check runs, with
+the elapsed seconds in the status line.
+
+Without a result file (`--result-file`) there is nowhere durable to keep the
+cache, so every run resolves anew, as before.
 
 ## Check script JSON contract
 
@@ -77,6 +98,8 @@ the check succeeded, so a failed run never destroys the last known lists:
   ],
   "keys": ["input:nixpkgs:def5678", "pkg:brave:1.98.60"],
   "fresh": true,
+  "lockCached": true,
+  "lockAgeMinutes": 12,
   "error": null,
   "checkedAt": "2025-12-28T10:00:00Z"
 }
@@ -104,6 +127,9 @@ the check succeeded, so a failed run never destroys the last known lists:
   metacharacters.
 - `keys` is one key per pending row; `fresh` compares it against the previous
   state file, so the daemon notifies only about updates not seen before.
+- `lockCached` says whether the updated lock was reused from the lock cache
+  (within `lockTtlMinutes`) instead of freshly resolved; `lockAgeMinutes` is
+  the cached lock's age in whole minutes, or `null` on a fresh resolution.
 - Error codes: `token_missing`, `token_format`, `token_owner`, `token_mode`,
   `token_in-flake`, `no_flake`, `no-lock`, `lock` (offline / rate limit /
   bad token classified in the message), `eval`, `missing-dep`, `internal` (a
@@ -117,8 +143,10 @@ restart shows the last check immediately and notifications do not repeat.
 
 ## How the check works
 
-1. `nix flake update --flake <dir> --output-lock-file <temp>` writes the lock
-   the update would produce — to a temp directory, never into the flake.
+1. Unless a cached resolved lock (see **Lock cache**) is still within its
+   TTL, `nix flake update --flake <dir> --output-lock-file <temp>` writes the
+   lock the update would produce — to a temp directory, never into the flake
+   — and installs it as the new cache.
 2. The two locks are compared with `jq` (inputs by `narHash`).
 3. `nix eval --reference-lock-file <lock> <dir>#nixosConfigurations.<name>.config
    --apply ...` lists the packages (name, version, `meta.changelog`,
