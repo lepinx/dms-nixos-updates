@@ -216,20 +216,20 @@ Item {
                                 wrapMode: Text.Wrap
                             }
 
-                            Column {
+                            ColumnLayout {
                                 visible: contentRoot.result && contentRoot.shownCount === 0
                                 width: parent.width
                                 spacing: Theme.spacingS
 
                                 DIcon {
+                                    Layout.alignment: Qt.AlignHCenter
                                     name: contentRoot.packages.length + contentRoot.inputs.length === 0 && (contentRoot.result?.count ?? 0) === 0 ? "check_circle" : "search_off"
                                     size: 28
                                     color: Theme.primary
-                                    anchors.horizontalCenter: parent.horizontalCenter
                                 }
 
                                 StyledText {
-                                    width: parent.width
+                                    Layout.fillWidth: true
                                     horizontalAlignment: Text.AlignHCenter
                                     text: root.query !== "" ? "No matching updates" : "Up to date"
                                     color: Theme.surfaceText

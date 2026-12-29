@@ -161,6 +161,12 @@ per kind as the header). A click on a row with a link opens it; every opening
 starts with an empty search and all kinds shown. Footer actions are shared
 with the compact panel.
 
+Times are shown in your system's local timezone (the raw ISO timestamp stays
+in the state file and the IPC `status` output). While a check runs, the status
+line and the widget tooltip show the elapsed seconds, and the panel notes that
+the first check after an input bump has to download and evaluate the new
+revision, which can take a minute or two.
+
 ## Daemon behaviour
 
 - At start: load the state file; run a check only when the last result is

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Layouts
 import Quickshell
 import qs.Common
 import qs.Modules.Plugins
@@ -99,11 +100,13 @@ PluginComponent {
 
             // No accepted buttons: the pill's own MouseArea below handles the
             // click (pillClickAction); this one only tracks hover for the
-            // tooltip and must not swallow the press.
+            // tooltip and must not swallow the press. The pointing-hand shape
+            // still applies with NoButton, so the pill reads as clickable.
             MouseArea {
                 anchors.fill: parent
                 acceptedButtons: Qt.NoButton
                 hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
                 onEntered: tooltipTimer.restart()
                 onExited: pillTooltip.hide()
             }
@@ -119,25 +122,25 @@ PluginComponent {
             implicitWidth: root.widgetThickness
             implicitHeight: layout.implicitHeight + Theme.spacingM
 
-            Column {
+            ColumnLayout {
                 id: layout
                 anchors.centerIn: parent
                 spacing: 0
 
                 DIcon {
+                    Layout.alignment: Qt.AlignHCenter
                     name: "snowflake"
                     size: root.iconSize > 0 ? root.iconSize : Theme.iconSizeSmall
                     color: root.pillColor
-                    anchors.horizontalCenter: parent.horizontalCenter
                 }
 
                 StyledText {
                     visible: vPill.shownCount > 0
+                    Layout.alignment: Qt.AlignHCenter
                     text: String(vPill.shownCount)
                     font.pixelSize: Theme.fontSizeSmall
                     font.weight: Font.Medium
                     color: root.pillColor
-                    anchors.horizontalCenter: parent.horizontalCenter
                 }
             }
 
@@ -145,6 +148,7 @@ PluginComponent {
                 anchors.fill: parent
                 acceptedButtons: Qt.NoButton
                 hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
                 onEntered: tooltipTimer.restart()
                 onExited: pillTooltip.hide()
             }

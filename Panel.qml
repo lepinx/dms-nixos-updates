@@ -162,6 +162,17 @@ Item {
                         maximumLineCount: 3
                     }
 
+                    // While a check runs (the first one after an input bump
+                    // can take a while), explain why instead of looking hung.
+                    StyledText {
+                        Layout.fillWidth: true
+                        visible: root.daemon?.checking ?? false
+                        text: "After an input bump the first check downloads and evaluates the new revision; this can take a minute or two."
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.withAlpha(Theme.surfaceVariantText, 0.7)
+                        wrapMode: Text.Wrap
+                    }
+
                     // Rows: package changes, then flake inputs with new commits.
                     // The Flickable fills the remaining height, so the footer
                     // stays reachable on any screen size.
@@ -186,20 +197,20 @@ Item {
                                 wrapMode: Text.Wrap
                             }
 
-                            Column {
+                            ColumnLayout {
                                 visible: contentRoot.result && (contentRoot.result.packages?.length ?? 0) === 0 && (contentRoot.result.inputs?.length ?? 0) === 0
                                 width: parent.width
                                 spacing: Theme.spacingS
 
                                 DIcon {
+                                    Layout.alignment: Qt.AlignHCenter
                                     name: "check_circle"
                                     size: 28
                                     color: Theme.primary
-                                    anchors.horizontalCenter: parent.horizontalCenter
                                 }
 
                                 StyledText {
-                                    width: parent.width
+                                    Layout.fillWidth: true
                                     horizontalAlignment: Text.AlignHCenter
                                     text: "Up to date"
                                     color: Theme.surfaceText
@@ -221,42 +232,53 @@ Item {
                                 Repeater {
                                     model: contentRoot.rowPlan.pkgs
 
-                                    delegate: Row {
+                                    // No anchors inside positioners: the row
+                                    // is an Item and the layout lives in the
+                                    // RowLayout anchored to it.
+                                    delegate: Item {
+                                        id: pkgRow
+
                                         required property var modelData
 
                                         readonly property string changesUrl: (typeof modelData.changelog === "string" && modelData.changelog !== "") ? modelData.changelog : ""
 
                                         width: parent.width
-                                        spacing: Theme.spacingS
+                                        implicitHeight: pkgLayout.implicitHeight
 
-                                        Rectangle {
-                                            width: 4
-                                            height: versionColumn.height + 4
-                                            radius: 2
-                                            color: modelData.kind === "added" ? Theme.tertiary : (modelData.kind === "removed" ? Theme.error : Theme.primary)
-                                            anchors.verticalCenter: parent.verticalCenter
-                                        }
+                                        RowLayout {
+                                            id: pkgLayout
+                                            anchors.fill: parent
+                                            spacing: Theme.spacingS
 
-                                        Column {
-                                            id: versionColumn
-                                            width: parent.width - 4 - Theme.spacingS
-                                            spacing: 0
-
-                                            StyledText {
-                                                width: parent.width
-                                                text: modelData.name
-                                                font.pixelSize: Theme.fontSizeMedium
-                                                font.weight: Font.Medium
-                                                color: Theme.surfaceText
-                                                elide: Text.ElideRight
+                                            Rectangle {
+                                                Layout.preferredWidth: 4
+                                                Layout.fillHeight: true
+                                                Layout.topMargin: 2
+                                                Layout.bottomMargin: 2
+                                                radius: 2
+                                                color: modelData.kind === "added" ? Theme.tertiary : (modelData.kind === "removed" ? Theme.error : Theme.primary)
                                             }
 
-                                            StyledText {
-                                                width: parent.width
-                                                text: (modelData.old === "" ? "" : modelData.old) + " \u2192 " + (modelData.new === "" ? "" : modelData.new)
-                                                font.pixelSize: Theme.fontSizeSmall
-                                                color: Theme.surfaceVariantText
-                                                elide: Text.ElideMiddle
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 0
+
+                                                StyledText {
+                                                    Layout.fillWidth: true
+                                                    text: modelData.name
+                                                    font.pixelSize: Theme.fontSizeMedium
+                                                    font.weight: Font.Medium
+                                                    color: Theme.surfaceText
+                                                    elide: Text.ElideRight
+                                                }
+
+                                                StyledText {
+                                                    Layout.fillWidth: true
+                                                    text: (modelData.old === "" ? "" : modelData.old) + " \u2192 " + (modelData.new === "" ? "" : modelData.new)
+                                                    font.pixelSize: Theme.fontSizeSmall
+                                                    color: Theme.surfaceVariantText
+                                                    elide: Text.ElideMiddle
+                                                }
                                             }
                                         }
 
@@ -265,9 +287,9 @@ Item {
                                         // without one stay inert.
                                         MouseArea {
                                             anchors.fill: parent
-                                            enabled: parent.changesUrl !== ""
+                                            enabled: pkgRow.changesUrl !== ""
                                             cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                            onClicked: root.daemon?.openUrl(parent.changesUrl)
+                                            onClicked: root.daemon?.openUrl(pkgRow.changesUrl)
                                         }
                                     }
                                 }
@@ -288,36 +310,44 @@ Item {
                                 Repeater {
                                     model: contentRoot.rowPlan.ins
 
-                                    delegate: Column {
+                                    delegate: Item {
+                                        id: inputRow
+
                                         required property var modelData
 
                                         readonly property string changesUrl: (typeof modelData.compareUrl === "string" && modelData.compareUrl !== "") ? modelData.compareUrl : ""
 
                                         width: parent.width
-                                        spacing: 0
+                                        implicitHeight: inputLayout.implicitHeight
 
                                         MouseArea {
                                             anchors.fill: parent
-                                            enabled: parent.changesUrl !== ""
+                                            enabled: inputRow.changesUrl !== ""
                                             cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                            onClicked: root.daemon?.openUrl(parent.changesUrl)
+                                            onClicked: root.daemon?.openUrl(inputRow.changesUrl)
                                         }
 
-                                        StyledText {
-                                            width: parent.width
-                                            text: (modelData.source !== "" ? modelData.source : modelData.name)
-                                            font.pixelSize: Theme.fontSizeMedium
-                                            font.weight: Font.Medium
-                                            color: Theme.surfaceText
-                                            elide: Text.ElideMiddle
-                                        }
+                                        ColumnLayout {
+                                            id: inputLayout
+                                            anchors.fill: parent
+                                            spacing: 0
 
-                                        StyledText {
-                                            width: parent.width
-                                            text: (modelData.oldDate !== "" ? modelData.oldDate.split("T")[0] : "?") + "  " + modelData.oldRev + " \u2192 " + modelData.newRev + (modelData.newDate !== "" ? "  (" + modelData.newDate.split("T")[0] + ")" : "")
-                                            font.pixelSize: Theme.fontSizeSmall
-                                            color: Theme.surfaceVariantText
-                                            elide: Text.ElideMiddle
+                                            StyledText {
+                                                Layout.fillWidth: true
+                                                text: (modelData.source !== "" ? modelData.source : modelData.name)
+                                                font.pixelSize: Theme.fontSizeMedium
+                                                font.weight: Font.Medium
+                                                color: Theme.surfaceText
+                                                elide: Text.ElideMiddle
+                                            }
+
+                                            StyledText {
+                                                Layout.fillWidth: true
+                                                text: (modelData.oldDate !== "" ? modelData.oldDate.split("T")[0] : "?") + "  " + modelData.oldRev + " \u2192 " + modelData.newRev + (modelData.newDate !== "" ? "  (" + modelData.newDate.split("T")[0] + ")" : "")
+                                                font.pixelSize: Theme.fontSizeSmall
+                                                color: Theme.surfaceVariantText
+                                                elide: Text.ElideMiddle
+                                            }
                                         }
                                     }
                                 }

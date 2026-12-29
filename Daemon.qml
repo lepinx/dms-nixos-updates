@@ -47,20 +47,27 @@ PluginComponent {
     property var lastResult: null
     property string lastError: ""
     property bool checking: false
+    property int checkElapsedSeconds: 0
     property bool updating: false
     property bool cleaning: false
 
     readonly property int pendingCount: lastResult?.count ?? 0
     readonly property bool hasError: lastError !== ""
+    // The state file and IPC keep the raw ISO stamp; only this display
+    // string is formatted, in the system's local timezone. An unparseable
+    // stamp falls back to the raw string.
     readonly property string checkedAtText: {
         const iso = lastResult?.checkedAt ?? "";
-        return iso ? iso.replace("T", " ").replace(/\.\d+Z$/, " UTC").replace(/Z$/, " UTC") : "";
+        if (iso === "")
+            return "";
+        const d = new Date(iso);
+        return isNaN(d.getTime()) ? iso : Qt.formatDateTime(d, "yyyy-MM-dd HH:mm:ss");
     }
 
     // Reason shown in the widget tooltip and the panel status line.
     readonly property string statusText: {
         if (checking)
-            return "Checking…";
+            return "Checking… " + checkElapsedSeconds + " s";
         if (updating)
             return "Updating…";
         if (cleaning)
@@ -119,10 +126,12 @@ PluginComponent {
         if (checking)
             return;
         checking = true;
+        checkElapsedSeconds = 0;
         // 20-minute kill: the script's own worst case is three nix calls at
         // 6 minutes each (18 minutes), so a wedged run never waits forever.
         Proc.runCommand("nixosUpdates.check", ["bash", pluginDir + "/scripts/check.sh"].concat(settingArgs()), (stdout, exitCode) => {
             root.checking = false;
+            root.checkElapsedSeconds = 0;
             root.handleCheckOutput(stdout, exitCode);
         }, 0, 20 * 60 * 1000);
     }
@@ -167,6 +176,18 @@ PluginComponent {
         id: retryTimer
         interval: 15 * 60 * 1000
         onTriggered: root.checkNow()
+    }
+
+    // Per-second elapsed counter for the checking state: the first check
+    // after an input bump can take a while, so the status line shows the
+    // time passing instead of a frozen "Checking…". Runs only while a
+    // check is in flight; a finished check resets the count.
+    Timer {
+        id: elapsedTimer
+        interval: 1000
+        repeat: true
+        running: root.checking
+        onTriggered: root.checkElapsedSeconds += 1
     }
 
     // Notify once per fresh result: the check script compares the pending
