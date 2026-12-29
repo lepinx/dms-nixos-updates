@@ -3,6 +3,7 @@ import qs.Common
 import qs.Modules.Plugins
 import qs.Services
 import qs.DCommon.Widgets
+import qs.Modules.Settings.Widgets
 import qs.Modals.FileBrowser
 
 PluginSettings {
