@@ -1,10 +1,12 @@
 # NixOS Updates (DMS plugin)
 
-Bar widget and panel for DankMaterialShell (Dux Shell 2.x) that show what a
-NixOS update would bring, like `apt list --upgradable` on Debian: the flake
+Bar widget, panel and details view for Dux Modular Shell (DMS) that show what
+a NixOS update would bring, like `apt list --upgradable` on Debian: the flake
 inputs that have new commits and the package versions of your NixOS
 configuration that change with them (`brave 1.97.59 → 1.98.60`). The bar
-widget shows the count in a highlight colour, the panel the details.
+widget shows the count in a highlight colour, the compact panel a preview and
+the details view everything at once, with a link to the changelog or the
+revision comparison of every row.
 
 Checking does not touch your configuration: `flake.lock` stays as it is,
 nothing is built or installed, `git` is never run. Updating is up to you,
@@ -28,9 +30,10 @@ The original MIT licence applies to this port.
 | `plugin.json` | Manifest: composite plugin (`daemon` + `widget`), settings, permissions |
 | `Settings.qml` | Settings page (flakes dir, configuration, interval, update command, …) |
 | `scripts/check.sh` | The check: writes nothing outside its temp dir and the state file, prints the JSON contract |
-| `Daemon.qml` | Scheduling, state, notification, IPC, owns the panel |
+| `Daemon.qml` | Scheduling, state, notification, IPC, owns the panel and the details view |
 | `Widget.qml` | Bar pill: snowflake glyph + count |
-| `Panel.qml` | DPopout panel: rows, Check now / Update / Clean up |
+| `Panel.qml` | Compact DPopout panel: preview rows (capped), Check now / Update / Clean up |
+| `Details.qml` | Details view: full table with search and kind filter, opened from the compact panel |
 
 ## Settings
 
@@ -63,12 +66,14 @@ the check succeeded, so a failed run never destroys the last known lists:
 {
   "count": 3,
   "packages": [
-    {"name": "brave", "old": "1.97.59", "new": "1.98.60", "kind": "changed"}
+    {"name": "brave", "old": "1.97.59", "new": "1.98.60", "kind": "changed",
+     "changelog": "https://github.com/brave/brave-browser/releases"}
   ],
   "inputs": [
     {"name": "nixpkgs", "source": "github:NixOS/nixpkgs/nixos-25.05",
      "oldRev": "abc1234", "newRev": "def5678",
-     "oldDate": "2025-01-01T00:00:00Z", "newDate": "2025-02-01T00:00:00Z"}
+     "oldDate": "2025-01-01T00:00:00Z", "newDate": "2025-02-01T00:00:00Z",
+     "compareUrl": "https://github.com/NixOS/nixpkgs/compare/abc1234...def5678"}
   ],
   "keys": ["input:nixpkgs:def5678", "pkg:brave:1.98.60"],
   "fresh": true,
@@ -81,10 +86,22 @@ the check succeeded, so a failed run never destroys the last known lists:
   commits). An input with new commits counts even when no package version
   changes.
 - Packages are told apart by name, so a rename shows up as `removed` plus
-  `added`; `kind` is `changed`, `added` or `removed`.
+  `added`; `kind` is `changed`, `added` or `removed`. `changelog` is where to
+  read what changed: the package's `meta.changelog` from nixpkgs when set (for
+  removed packages the old configuration still carries the metadata); else the
+  releases page `https://github.com/<owner>/<repo>/releases` when
+  `meta.homepage` points at a GitHub repository; else `null` (the UI shows
+  "No changelog").
 - Inputs are direct inputs of the flake whose locked content (`narHash`)
   differs; `oldRev`/`newRev` are short revisions, dates from `lastModified`.
-  Inputs listed in `ignoredInputs` are left out.
+  Inputs listed in `ignoredInputs` are left out. `compareUrl` is the comparison
+  of both locked revisions when the input's locked source is on GitHub,
+  GitLab (`/-/compare/`) or Codeberg — from the `original`'s `owner`/`repo` (a
+  self-hosted `host` overrides the base), or from a `git`-type URL on one of
+  those forges; else `null` (the UI shows "No comparison available").
+- Only plain http(s) URLs pass through into `changelog`/`compareUrl`: a host,
+  then a port or a path, query or fragment — no `file://`, local paths or shell
+  metacharacters.
 - `keys` is one key per pending row; `fresh` compares it against the previous
   state file, so the daemon notifies only about updates not seen before.
 - Error codes: `token_missing`, `token_format`, `token_owner`, `token_mode`,
@@ -104,7 +121,8 @@ restart shows the last check immediately and notifications do not repeat.
    the update would produce — to a temp directory, never into the flake.
 2. The two locks are compared with `jq` (inputs by `narHash`).
 3. `nix eval --reference-lock-file <lock> <dir>#nixosConfigurations.<name>.config
-   --apply ...` lists the packages (name + version) under each lock; with
+   --apply ...` lists the packages (name, version, `meta.changelog`,
+   `meta.homepage`) under each lock; with
    nothing to update the old list is reused instead of a second eval.
 4. Both lists are diffed by package name.
 
@@ -116,6 +134,32 @@ check (one update, two evals), so the script's worst case is 18 minutes —
 the daemon kills it at 20. When Nix cannot reach an input it exits 0 with
 cached revisions; the script detects that ("unable to download" in its
 output) and reports an error instead of presenting a meaningless lock.
+
+## Panel and details view
+
+The compact panel (opened by the bar widget, IPC or the daemon) shows the
+pending updates like `apt list --upgradable`: package changes first, then the
+flake inputs with their revisions and dates.
+
+- At most **eight rows** are visible in all; where the list is cut, one button
+  below says how many updates are hidden and opens the details view
+  ("9 more · show all 17 updates", the same count as the header).
+- When everything fits but updates are pending, the same button sits under the
+  list ("Show all 17 updates in the details").
+- The maximize button in the header opens the details view as well.
+- A row with a changes link opens it on click (via `xdg-open`), in the compact
+  panel too; rows without one stay inert.
+- The footer keeps **Check now**, **Update** and **Clean up**; error and empty
+  states are unchanged.
+
+The details view is one wider and taller popout with the same anchoring: a
+table of name, installed version, new version and where to read the changes
+(a link, or the muted note "No changelog" / "No comparison available"), plus
+a search field filtering by name (packages also match their versions, inputs
+their source) and a filter by kind (All / Packages / Inputs, the same count
+per kind as the header). A click on a row with a link opens it; every opening
+starts with an empty search and all kinds shown. Footer actions are shared
+with the compact panel.
 
 ## Daemon behaviour
 
@@ -143,6 +187,9 @@ dms ipc call nixosUpdates status       # JSON: count, checking, error, checkedAt
 dms ipc call nixosUpdates togglePanel
 dms ipc call nixosUpdates openPanel
 dms ipc call nixosUpdates closePanel
+dms ipc call nixosUpdates openDetails  # open the details view
+dms ipc call nixosUpdates closeDetails
+dms ipc call nixosUpdates toggleDetails
 dms ipc call nixosUpdates update       # run updateCommand
 dms ipc call nixosUpdates cleanup      # run the Nix GC
 ```
@@ -159,8 +206,7 @@ All handlers return a short status string (`CHECKING`, `OPENED`, `CLOSED`,
 
 ## Deferred from the reference plugin
 
-Not ported unless asked: changelog/compare links (`meta.changelog`, compare
-URLs), the "Estimate download size" button (`nix build --dry-run`), a
-standalone Home Manager `homeConfiguration` compare, `flake_as_path`, the
-"restart needed" glyph, Flatpak updates (this host has no Flatpak), and tack
-pin support (no `.tack/` in this flake).
+Not ported unless asked: the "Estimate download size" button
+(`nix build --dry-run`), a standalone Home Manager `homeConfiguration`
+compare, `flake_as_path`, the "restart needed" glyph, Flatpak updates (this
+host has no Flatpak), and tack pin support (no `.tack/` in this flake).

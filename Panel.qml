@@ -8,12 +8,18 @@ import qs.DCommon.Widgets
 // Anchored panel for the nixosUpdates daemon, wrapped around DPopout like the
 // installed bitwarden plugin's KeyboardPanel. The daemon owns it, so IPC
 // (togglePanel/openPanel/closePanel) works without a bar widget, and the bar
-// widget just hands over its anchor before toggling.
+// widget just hands over its anchor before toggling. Compact mode: like the
+// reference panel, at most 8 rows in all — where the list is cut, one button
+// says how many updates are hidden and opens the details view; the maximize
+// button in the header does the same.
 Item {
     id: root
 
     property var daemon: null
     property bool shown: false
+
+    // Same cap as the reference panel: rows of all sections together.
+    readonly property int previewRows: 8
 
     function openPanel() {
         shown = true;
@@ -31,6 +37,13 @@ Item {
             closePanel();
         else
             openPanel();
+    }
+
+    // The compact panel hands over to the details view (the reference's
+    // openDetails: the popout closes, the daemon opens the wider one).
+    function openDetails() {
+        root.closePanel();
+        root.daemon?.openDetails();
     }
 
     function setTriggerPosition(x, y, width, section, screen, position, thickness, spacing, config) {
@@ -68,6 +81,25 @@ Item {
                 readonly property var result: root.daemon?.lastResult ?? null
                 readonly property bool hasError: (root.daemon?.hasError ?? false)
 
+                // How the preview budget is spent: packages first, then
+                // inputs, keeping the panel's row order. The counts match the
+                // result's count, so the hidden number adds up.
+                readonly property var rowPlan: {
+                    const pkgs = (result?.packages ?? []);
+                    const ins = (result?.inputs ?? []);
+                    const total = pkgs.length + ins.length;
+                    const shownP = Math.min(pkgs.length, root.previewRows);
+                    const shownI = Math.min(ins.length, Math.max(0, root.previewRows - shownP));
+                    const shown = shownP + shownI;
+                    return {
+                        pkgs: pkgs.slice(0, shownP),
+                        ins: ins.slice(0, shownI),
+                        total: total,
+                        hidden: total - shown,
+                        cut: shown < total
+                    };
+                }
+
                 ColumnLayout {
                     anchors.fill: parent
                     anchors.margins: PopoutMetrics.contentPadding
@@ -100,6 +132,18 @@ Item {
                         }
 
                         DActionButton {
+                            anchors.right: closeBtn.left
+                            anchors.rightMargin: Theme.spacingS
+                            anchors.verticalCenter: parent.verticalCenter
+                            iconName: "open_in_full"
+                            iconSize: Theme.iconSizeSmall
+                            tooltipText: "Open the details view"
+                            onClicked: root.openDetails()
+                        }
+
+                        DActionButton {
+                            id: closeBtn
+
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             iconName: "close"
@@ -175,10 +219,13 @@ Item {
                                 }
 
                                 Repeater {
-                                    model: contentRoot.result?.packages ?? []
+                                    model: contentRoot.rowPlan.pkgs
 
                                     delegate: Row {
                                         required property var modelData
+
+                                        readonly property string changesUrl: (typeof modelData.changelog === "string" && modelData.changelog !== "") ? modelData.changelog : ""
+
                                         width: parent.width
                                         spacing: Theme.spacingS
 
@@ -212,6 +259,16 @@ Item {
                                                 elide: Text.ElideMiddle
                                             }
                                         }
+
+                                        // The changes link opens in the compact
+                                        // panel too, like the reference; rows
+                                        // without one stay inert.
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            enabled: parent.changesUrl !== ""
+                                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                            onClicked: root.daemon?.openUrl(parent.changesUrl)
+                                        }
                                     }
                                 }
                             }
@@ -229,12 +286,22 @@ Item {
                                 }
 
                                 Repeater {
-                                    model: contentRoot.result?.inputs ?? []
+                                    model: contentRoot.rowPlan.ins
 
                                     delegate: Column {
                                         required property var modelData
+
+                                        readonly property string changesUrl: (typeof modelData.compareUrl === "string" && modelData.compareUrl !== "") ? modelData.compareUrl : ""
+
                                         width: parent.width
                                         spacing: 0
+
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            enabled: parent.changesUrl !== ""
+                                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                            onClicked: root.daemon?.openUrl(parent.changesUrl)
+                                        }
 
                                         StyledText {
                                             width: parent.width
@@ -256,6 +323,30 @@ Item {
                                 }
                             }
                         }
+                    }
+
+                    // Where the preview cuts the list: one button with the
+                    // hidden count; otherwise the details stay one click away
+                    // as long as an update is pending (both like the
+                    // reference panel).
+                    DButton {
+                        Layout.fillWidth: true
+                        buttonHeight: 32
+                        visible: contentRoot.rowPlan.cut && contentRoot.rowPlan.total > 0
+                        text: contentRoot.rowPlan.hidden + " more \u00b7 show all " + contentRoot.rowPlan.total + " updates"
+                        backgroundColor: Theme.withAlpha(Theme.surfaceContainerHigh, 0.9)
+                        textColor: Theme.primary
+                        onClicked: root.openDetails()
+                    }
+
+                    DButton {
+                        Layout.fillWidth: true
+                        buttonHeight: 32
+                        visible: !contentRoot.rowPlan.cut && contentRoot.rowPlan.total > 0
+                        text: "Show all " + contentRoot.rowPlan.total + " updates in the details"
+                        backgroundColor: Theme.withAlpha(Theme.surfaceContainerHigh, 0.9)
+                        textColor: Theme.primary
+                        onClicked: root.openDetails()
                     }
 
                     // Footer actions.

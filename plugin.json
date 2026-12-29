@@ -1,5 +1,5 @@
 {
-  "$schema": "https://github.com/AvengeMedia/DankMaterialShell/raw/refs/heads/master/PLUGINS/plugin-schema.json",
+  "$schema": "https://raw.githubusercontent.com/duxlabs-dev/dux-shell/master/quickshell/PLUGINS/plugin-schema.json",
   "id": "nixosUpdates",
   "name": "NixOS Updates",
   "description": "Shows what a NixOS update would bring, like apt list --upgradable: flake inputs with new commits and package version changes, without touching flake.lock. Port of dmopp/nixos-updates (MIT).",

@@ -21,12 +21,20 @@
 #     "packages": [                   told apart by name, so a rename is a
 #       {"name": "brave",             removed + an added row
 #        "old": "1.97.59", "new": "1.98.60",
-#        "kind": "changed"} ],        changed | added | removed
+#        "kind": "changed",           changed | added | removed
+#        "changelog": "https://..."}  meta.changelog of the new version (for
+#                                      removed packages the old one), else the
+#                                      releases page when meta.homepage is a
+#                                      GitHub repository, else null
 #     "inputs": [                     direct flake inputs whose locked content
 #       {"name": "nixpkgs",           (narHash) changed
 #        "source": "github:NixOS/nixpkgs/nixos-25.05",
 #        "oldRev": "abc1234", "newRev": "def5678",
-#        "oldDate": "...", "newDate": "..."} ],
+#        "oldDate": "...", "newDate": "...",
+#        "compareUrl": "https://github.com/NixOS/nixpkgs/compare/abc...def"} ],
+#                                      comparison of both locked revisions when
+#                                      the source is on GitHub, GitLab or
+#                                      Codeberg, else null
 #     "keys": ["input:nixpkgs:def5678", "pkg:brave:1.98.60"],
 #       one key per pending row, for notify-once-per-fresh-update bookkeeping
 #     "fresh": true,                  keys not present in the previous result
@@ -261,14 +269,20 @@ stale_lock() {
 	return 0
 }
 
-# Name and version of each package. Entries that fail to evaluate (broken,
-# unfree without permission) are skipped instead of failing the whole list.
-# Ported from the reference check.sh pkgexpr/apply, without the changelog and
-# homepage fields (links are deferred in this port).
+# Name, version, changelog and homepage of each package. Entries that fail to
+# evaluate (broken, unfree without permission) are skipped instead of failing
+# the whole list; a missing changelog or homepage just stays "". The diff below
+# turns changelog and homepage into the row's changelog link. Ported from the
+# reference check.sh pkgexpr/apply.
 apply_expr='c: let
+  text = x: let r = builtins.tryEval (if builtins.isString x then x
+    else if builtins.isList x && x != [ ] && builtins.isString (builtins.head x) then builtins.head x
+    else "");
+  in if r.success then r.value else "";
   pkg = p: let
     info = (if p ? pname then { n = p.pname; v = p.version or ""; }
-      else let d = builtins.parseDrvName (p.name or ""); in { n = d.name; v = d.version; });
+      else let d = builtins.parseDrvName (p.name or ""); in { n = d.name; v = d.version; })
+      // { c = text (p.meta.changelog or ""); h = text (p.meta.homepage or ""); };
     r = builtins.tryEval (builtins.deepSeq info info);
   in if r.success then [ r.value ] else [ ];
   list = x: let r = builtins.tryEval x; in if r.success && builtins.isList r.value then r.value else [ ];
@@ -326,6 +340,50 @@ else
 			--slurpfile new "$tmp/new.lock" \
 			--arg ignored "$ignored_inputs" '
 			def creds: gsub("//[^/@]*@"; "//");
+			# Only plain http(s) URLs pass: a host, then an optional port or a
+			# path, query or fragment. That rules out file://, local paths, a
+			# leading dash xdg-open could take for an option, and shell
+			# metacharacters, should a browser wrapper be careless.
+			def safeurl:
+			  if (type != "string") or (length > 2048) then null
+			  else . as $u
+			    | (capture("^https?://[A-Za-z0-9][A-Za-z0-9.-]*(?<rest>.*)$")? // null) as $m
+			    | if $m == null then null
+			      elif ($m.rest | test("^(:[0-9]+)?([/?#].*)?$") | not) then null
+			      elif ($m.rest | test("[^A-Za-z0-9._~:/?#@+,=%&\\[\\]-]")) then null
+			      else $u
+			      end
+			  end;
+			# Web page with the commits between both locked revisions, where the
+			# source is on a known forge. Self-hosted instances (the host
+			# attribute) use their own base; git inputs with a forge URL keep
+			# the convention of that host.
+			def compareurl($orig; $ol; $nl):
+			  ($ol.rev // "") as $or | ($nl.rev // "") as $nr
+			  | if ($orig | type) != "object" then null
+			    elif $or == "" or $nr == "" then null
+			    else
+			      (($orig.type // "") as $t
+			       | if (($t == "github") or ($t == "gitlab") or ($t == "codeberg"))
+			            and (($orig.owner // "") != "") and (($orig.repo // "") != "")
+			         then (($orig.host // "") as $h
+			               | (if $h != "" then "https://" + $h
+			                  elif $t == "github" then "https://github.com"
+			                  elif $t == "gitlab" then "https://gitlab.com"
+			                  else "https://codeberg.org" end)
+			               | {b: ., o: $orig.owner, r: $orig.repo,
+			                  sep: (if $t == "gitlab" then "/-/compare/" else "/compare/" end)})
+			         elif $t == "git"
+			         then (($orig.url // "") | creds
+			               | capture("^https?://(?<h>github\\.com|gitlab\\.com|codeberg\\.org)/(?<o>[^/?#]+)/(?<r>[^/?#]+)")? // null)
+			               | if . == null then null
+			                 else {b: ("https://" + .h),
+			                       o: .o, r: (.r | sub("\\.git$"; "")),
+			                       sep: (if (.h | startswith("gitlab")) then "/-/compare/" else "/compare/" end)} end
+			         else null end) as $c
+			      | if $c == null then null
+			        else ($c.b + "/" + $c.o + "/" + $c.r + $c.sep + $or + "..." + $nr | safeurl) end
+			    end;
 			def srcnode($o):
 			  if $o == null then ""
 			  elif ($o.owner? != null and $o.repo? != null) then
@@ -355,7 +413,8 @@ else
 			      source: srcnode($nn.original // $on.original),
 			      oldRev: shortrev($ol), newRev: shortrev($nl),
 			      oldDate: (if ($ol.lastModified // 0) > 0 then ($ol.lastModified | todate) else "" end),
-			      newDate: (if ($nl.lastModified // 0) > 0 then ($nl.lastModified | todate) else "" end) } ]
+			      newDate: (if ($nl.lastModified // 0) > 0 then ($nl.lastModified | todate) else "" end),
+			      compareUrl: compareurl(($nn.original // $on.original) // {}; $ol; $nl) } ]
 			| sort_by(.name | ascii_downcase)' 2>"$err"); then
 			inputs_json="[]"
 			error_code="lock"
@@ -397,20 +456,56 @@ if [ -s "$tmp/old.json" ] && [ -s "$tmp/new.json" ] \
 	if ! packages_json=$(jq -n \
 		--slurpfile old "$tmp/old.json" \
 		--slurpfile new "$tmp/new.json" '
+		# Same safeurl rule as the input comparison above.
+		def safeurl:
+		  if (type != "string") or (length > 2048) then null
+		  else . as $u
+		    | (capture("^https?://[A-Za-z0-9][A-Za-z0-9.-]*(?<rest>.*)$")? // null) as $m
+		    | if $m == null then null
+		      elif ($m.rest | test("^(:[0-9]+)?([/?#].*)?$") | not) then null
+		      elif ($m.rest | test("[^A-Za-z0-9._~:/?#@+,=%&\\[\\]-]")) then null
+		      else $u
+		      end
+		  end;
+		# Where to read what changed: the changelog, often for exactly the new
+		# version, else the releases page when the homepage is a GitHub
+		# repository. The link comes from the new side; for removed packages
+		# only the old one still carries metadata.
+		def changesurl($m):
+		  if $m == null then null
+		  else (($m.c // "") | safeurl) as $c
+		    | if $c != null then $c
+		      else (($m.h // "")
+		            | capture("^https?://github\\.com/(?<repo>[A-Za-z0-9._-]+/[A-Za-z0-9._-]+)")? // null) as $h
+		        | if $h == null then null
+		          else ("https://github.com/" + ($h.repo | sub("\\.git$"; "")) + "/releases" | safeurl)
+		          end
+		      end
+		  end;
 		def index($l):
 		  ($l // [])
 		  | map(select(.n != ""))
 		  | group_by(.n)
 		  | map({key: .[0].n, value: (map(.v) | unique | sort | join(", "))})
 		  | from_entries;
+		# name -> the first non-empty changelog / homepage seen.
+		def metas($l):
+		  ($l // [])
+		  | map(select(.n != ""))
+		  | group_by(.n)
+		  | map({key: .[0].n,
+		         value: {c: (map(.c // "") | map(select(. != "")) | .[0] // ""),
+		                h: (map(.h // "") | map(select(. != "")) | .[0] // "")}})
+		  | from_entries;
 		(index($old[0])) as $o | (index($new[0])) as $n |
+		(metas($old[0])) as $om | (metas($new[0])) as $nm |
 		[ ($o | keys_unsorted[]) as $name
-		  | if $n | has($name) | not then {name: $name, old: $o[$name], new: "", kind: "removed"}
-		    elif $o[$name] != $n[$name] then {name: $name, old: $o[$name], new: $n[$name], kind: "changed"}
+		  | if $n | has($name) | not then {name: $name, old: $o[$name], new: "", kind: "removed", changelog: changesurl($om[$name])}
+		    elif $o[$name] != $n[$name] then {name: $name, old: $o[$name], new: $n[$name], kind: "changed", changelog: changesurl($nm[$name])}
 		    else empty end ] as $side1 |
 		[ ($n | keys_unsorted[]) as $name
 		  | select(($o | has($name)) | not)
-		  | {name: $name, old: "", new: $n[$name], kind: "added"} ] as $side2 |
+		  | {name: $name, old: "", new: $n[$name], kind: "added", changelog: changesurl($nm[$name])} ] as $side2 |
 		($side1 + $side2) | sort_by(.name | ascii_downcase)'); then
 		packages_json="[]"
 		error_code=${error_code:-eval}

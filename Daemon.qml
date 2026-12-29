@@ -243,19 +243,63 @@ PluginComponent {
         };
     }
 
-    function anchorPanel() {
+    // Both the compact panel and the details view use the same anchor; the
+    // details view takes it wider and taller (their own DPopout each).
+    function anchorPopout(view) {
         const a = lastAnchor;
         const screen = a?.screen ?? CompositorService.getFocusedScreen() ?? Quickshell.screens[0] ?? null;
         if (a && screen)
-            panelView.setTriggerPosition(a.x, a.y, a.width, a.section ?? 0, screen, a.position ?? 0, a.thickness ?? 0, a.spacing ?? 0, a.config ?? null);
+            view.setTriggerPosition(a.x, a.y, a.width, a.section ?? 0, screen, a.position ?? 0, a.thickness ?? 0, a.spacing ?? 0, a.config ?? null);
         else
-            panelView.centerOn(screen);
+            view.centerOn(screen);
+    }
+
+    function anchorPanel() {
+        anchorPopout(panelView);
+    }
+
+    // Opens a changes link in the default browser. The check script only
+    // emits plain http(s) URLs, but the state file lives on disk and may have
+    // been written by anything, so the shape is re-checked here before
+    // xdg-open gets the argument (the reference openUrl's rule).
+    function openUrl(url) {
+        if (typeof url !== "string" || url.length === 0 || url.length > 2048)
+            return;
+        if (!/^https?:\/\/[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]+)?([\/?#].*)?$/.test(url))
+            return;
+        Proc.runCommand("nixosUpdates.open", ["xdg-open", url], (stdout, exitCode) => {
+            if (exitCode !== 0)
+                ToastService.showError("Could not open " + url);
+        }, 0, 20 * 1000);
+    }
+
+    // The details view and the compact panel are mutually exclusive, like the
+    // reference's panel/details windows.
+    function toggleDetails() {
+        if (detailsView.shown) {
+            closeDetails();
+        } else {
+            openDetails();
+        }
+    }
+
+    function openDetails() {
+        if (detailsView.shown)
+            return;
+        closePanel();
+        anchorPopout(detailsView);
+        detailsView.openPanel();
+    }
+
+    function closeDetails() {
+        detailsView.closePanel();
     }
 
     function togglePanel() {
         if (panelView.shown) {
             closePanel();
         } else {
+            closeDetails();
             anchorPanel();
             panelView.openPanel();
         }
@@ -264,6 +308,7 @@ PluginComponent {
     function openPanel() {
         if (panelView.shown)
             return;
+        closeDetails();
         anchorPanel();
         panelView.openPanel();
     }
@@ -316,6 +361,21 @@ PluginComponent {
             root.runCleanup();
             return root.cleaning ? "CLEANING" : "SKIPPED";
         }
+
+        function openDetails(): string {
+            root.openDetails();
+            return "OPENED";
+        }
+
+        function closeDetails(): string {
+            root.closeDetails();
+            return "CLOSED";
+        }
+
+        function toggleDetails(): string {
+            root.toggleDetails();
+            return root.detailsView.shown ? "OPENED" : "CLOSED";
+        }
     }
 
     FileView {
@@ -326,6 +386,11 @@ PluginComponent {
 
     Panel {
         id: panelView
+        daemon: root
+    }
+
+    Details {
+        id: detailsView
         daemon: root
     }
 }
