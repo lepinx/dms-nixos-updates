@@ -56,6 +56,9 @@ PluginComponent {
     pillClickAction: () => {
         if (!daemon)
             return;
+        // Opening the panel takes over from the tooltip: drop the bubble so
+        // it cannot linger behind the popout.
+        root.hideTooltip();
         preparePanelAnchor();
         daemon.togglePanel();
     }
@@ -72,12 +75,16 @@ PluginComponent {
         onTriggered: root.presentTooltip()
     }
 
-    // While the tooltip is open the reason can change (the elapsed seconds of
-    // a running check); update the text in place instead of freezing a
-    // stale number.
+    // While the tooltip is open the reason can change (the elapsed seconds
+    // of a running check, update or cleanup). Only follow it while the
+    // pointer is actually on the pill: a bubble left open with the pointer
+    // elsewhere is closed instead of being rewritten in place — otherwise
+    // it stays stuck on a stale label like "Updating…".
     onReasonChanged: {
-        if (pillTooltip.shown)
+        if (pillTooltip.shown && root.hovered)
             pillTooltip.text = reason;
+        else if (pillTooltip.shown)
+            root.hideTooltip();
     }
 
     function presentTooltip() {

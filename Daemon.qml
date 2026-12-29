@@ -55,7 +55,9 @@ PluginComponent {
     property var lastResult: null
     property string lastError: ""
     property bool checking: false
-    property int checkElapsedSeconds: 0
+    // Seconds the current busy operation (check, update or garbage
+    // collection) has been running; reset when one starts or finishes.
+    property int busyElapsedSeconds: 0
     property bool updating: false
     property bool cleaning: false
 
@@ -75,11 +77,11 @@ PluginComponent {
     // Reason shown in the widget tooltip and the panel status line.
     readonly property string statusText: {
         if (checking)
-            return "Checking… " + checkElapsedSeconds + " s";
+            return "Checking… " + busyElapsedSeconds + " s";
         if (updating)
-            return "Updating…";
+            return "Updating… " + busyElapsedSeconds + " s";
         if (cleaning)
-            return "Collecting garbage…";
+            return "Cleaning… " + busyElapsedSeconds + " s";
         if (hasError)
             return lastError;
         if (!lastResult)
@@ -131,16 +133,23 @@ PluginComponent {
         return ageMs >= checkIntervalHours * 3600 * 1000;
     }
 
-    function checkNow() {
+    function checkNow(forceLock) {
         if (checking)
             return;
         checking = true;
-        checkElapsedSeconds = 0;
+        busyElapsedSeconds = 0;
         // 20-minute kill: the script's own worst case is three nix calls at
         // 6 minutes each (18 minutes), so a wedged run never waits forever.
-        Proc.runCommand("nixosUpdates.check", ["bash", pluginDir + "/scripts/check.sh"].concat(settingArgs()), (stdout, exitCode) => {
+        const args = ["bash", pluginDir + "/scripts/check.sh"].concat(settingArgs());
+        if (forceLock === true) {
+            // Only for the check right after a successful update: the lock
+            // cache still holds the pre-update resolution, so this one check
+            // re-resolves against the just-bumped flake.lock.
+            args[args.indexOf("--lock-ttl") + 1] = "0";
+        }
+        Proc.runCommand("nixosUpdates.check", args, (stdout, exitCode) => {
             root.checking = false;
-            root.checkElapsedSeconds = 0;
+            root.busyElapsedSeconds = 0;
             root.handleCheckOutput(stdout, exitCode);
         }, 0, 20 * 60 * 1000);
     }
@@ -162,7 +171,7 @@ PluginComponent {
         if (!error) {
             root.lastResult = result;
             root.notifyFresh(result);
-            root.checkTimer.restart();
+            checkTimer.restart();
         } else if (!error.code.startsWith("token_")) {
             // Token errors repeat until the setting is fixed; everything else
             // (offline, nix failure) is worth retrying sooner, like the
@@ -187,16 +196,17 @@ PluginComponent {
         onTriggered: root.checkNow()
     }
 
-    // Per-second elapsed counter for the checking state: the first check
-    // after an input bump can take a while, so the status line shows the
-    // time passing instead of a frozen "Checking…". Runs only while a
-    // check is in flight; a finished check resets the count.
+    // Per-second elapsed counter for the busy states: a check after an
+    // input bump, the update command and the garbage collection can all
+    // take a while, so the status line shows the time passing instead of
+    // a frozen label. Runs only while one of them is in flight; a
+    // finished operation resets the count.
     Timer {
         id: elapsedTimer
         interval: 1000
         repeat: true
-        running: root.checking
-        onTriggered: root.checkElapsedSeconds += 1
+        running: root.checking || root.updating || root.cleaning
+        onTriggered: root.busyElapsedSeconds += 1
     }
 
     // Notify once per fresh result: the check script compares the pending
@@ -215,13 +225,17 @@ PluginComponent {
         if (root.updating || root.updateCommand.trim() === "")
             return;
         root.updating = true;
+        root.busyElapsedSeconds = 0;
         Proc.runCommand("nixosUpdates.update", ["sh", "-c", 'cd "$1" && exec $2', "_", root.flakeDir, root.updateCommand], (stdout, exitCode) => {
             root.updating = false;
+            root.busyElapsedSeconds = 0;
             if (exitCode === 0) {
                 ToastService.showInfo("Update finished");
                 // flake.lock just moved: check again right away so the widget
-                // drops to 0 without waiting for the interval.
-                Qt.callLater(root.checkNow);
+                // drops to 0 without waiting for the interval, and force a
+                // fresh resolve for that one check so it compares against the
+                // new lock instead of the cached pre-update one.
+                Qt.callLater(function() { root.checkNow(true); });
             } else {
                 ToastService.showError("Update failed (exit " + exitCode + ")");
             }
@@ -237,11 +251,13 @@ PluginComponent {
         if (root.cleaning)
             return;
         root.cleaning = true;
+        root.busyElapsedSeconds = 0;
         Proc.runCommand("nixosUpdates.gcProbe", ["systemctl", "cat", "nix-gc.service"], (probeOut, probeCode) => {
             const useService = probeCode === 0;
             const args = useService ? ["systemctl", "--no-ask-password", "start", "nix-gc.service"] : ["nix-collect-garbage"];
             Proc.runCommand("nixosUpdates.cleanup", args, (stdout, exitCode) => {
                 root.cleaning = false;
+                root.busyElapsedSeconds = 0;
                 if (exitCode === 0) {
                     ToastService.showInfo("Nix garbage collection done");
                 } else if (useService) {
@@ -369,7 +385,7 @@ PluginComponent {
 
         function togglePanel(): string {
             root.togglePanel();
-            return root.panelView.shown ? "OPENED" : "CLOSED";
+            return panelView.shown ? "OPENED" : "CLOSED";
         }
 
         function openPanel(): string {
@@ -404,7 +420,7 @@ PluginComponent {
 
         function toggleDetails(): string {
             root.toggleDetails();
-            return root.detailsView.shown ? "OPENED" : "CLOSED";
+            return detailsView.shown ? "OPENED" : "CLOSED";
         }
     }
 

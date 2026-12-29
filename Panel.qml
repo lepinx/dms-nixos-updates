@@ -174,6 +174,29 @@ Item {
                         wrapMode: Text.Wrap
                     }
 
+                    // While the update command runs, name what is running and
+                    // where, so the wait is legible: the command is the user's
+                    // own setting and can take a few minutes.
+                    StyledText {
+                        Layout.fillWidth: true
+                        visible: root.daemon?.updating ?? false
+                        text: "Running " + (root.daemon?.updateCommand ?? "") + " in " + (root.daemon?.flakeDir ?? "") + " — can take a few minutes"
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.withAlpha(Theme.surfaceVariantText, 0.7)
+                        wrapMode: Text.Wrap
+                    }
+
+                    // While garbage collection runs, say so for the same
+                    // reason: nix-collect-garbage can also take a while.
+                    StyledText {
+                        Layout.fillWidth: true
+                        visible: root.daemon?.cleaning ?? false
+                        text: "Nix garbage collection is running — this can take a while."
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.withAlpha(Theme.surfaceVariantText, 0.7)
+                        wrapMode: Text.Wrap
+                    }
+
                     // Rows: package changes, then flake inputs with new commits.
                     // The Flickable fills the remaining height, so the footer
                     // stays reachable on any screen size.

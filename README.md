@@ -190,10 +190,12 @@ starts with an empty search and all kinds shown. Footer actions are shared
 with the compact panel.
 
 Times are shown in your system's local timezone (the raw ISO timestamp stays
-in the state file and the IPC `status` output). While a check runs, the status
-line and the widget tooltip show the elapsed seconds, and the panel notes that
-the first check after an input bump has to download and evaluate the new
-revision, which can take a minute or two.
+in the state file and the IPC `status` output). While a check, an update or
+the garbage collection runs, the status line and the widget tooltip show the
+elapsed seconds. The panel notes that the first check after an input bump has
+to download and evaluate the new revision, which can take a minute or two;
+while the update command runs it names the command and the flake directory,
+and while the garbage collection runs it says so.
 
 ## Daemon behaviour
 
@@ -206,7 +208,9 @@ revision, which can take a minute or two.
   `count > 0` when `notify` is on; deduplicated through the state file.
 - **Update** runs `updateCommand` (set in the plugin settings) inside the
   flake directory and checks again right away; the button is disabled while
-  `updateCommand` is empty.
+  `updateCommand` is empty. The check after a successful update re-resolves
+  the lock (`--lock-ttl 0` for that one check) so it compares against the
+  just-bumped `flake.lock` instead of the cached pre-update one.
 - **Clean up** starts `nix-gc.service` when the system has one (it runs the
   configured `nix.gc` rules), else plain `nix-collect-garbage`. Starting the
   service needs system privileges (polkit; typically the `wheel` group), so it
