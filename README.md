@@ -1,0 +1,166 @@
+# NixOS Updates (DMS plugin)
+
+Bar widget and panel for DankMaterialShell (Dux Shell 2.x) that show what a
+NixOS update would bring, like `apt list --upgradable` on Debian: the flake
+inputs that have new commits and the package versions of your NixOS
+configuration that change with them (`brave 1.97.59 → 1.98.60`). The bar
+widget shows the count in a highlight colour, the panel the details.
+
+Checking does not touch your configuration: `flake.lock` stays as it is,
+nothing is built or installed, `git` is never run. Updating is up to you,
+through the command you set for the panel's **Update** button.
+
+## Credit and licence
+
+Port of the Noctalia community plugin
+[`dmopp/nixos-updates`](https://github.com/noctalia-dev/community-plugins)
+by **dMopp**, licensed **MIT** (see [`LICENSE`](LICENSE)). The check script
+logic, the token validation rules and the diff semantics (packages told apart
+by name, inputs compared by `narHash`, count = listed rows) are ported from
+the reference source — `scripts/check.sh` in particular reuses near-verbatim
+fragments of the reference `check.sh`; the UI is rewritten in QML for DMS.
+The original MIT licence applies to this port.
+
+## Components
+
+| File | Role |
+| --- | --- |
+| `plugin.json` | Manifest: composite plugin (`daemon` + `widget`), settings, permissions |
+| `Settings.qml` | Settings page (flakes dir, configuration, interval, update command, …) |
+| `scripts/check.sh` | The check: writes nothing outside its temp dir and the state file, prints the JSON contract |
+| `Daemon.qml` | Scheduling, state, notification, IPC, owns the panel |
+| `Widget.qml` | Bar pill: snowflake glyph + count |
+| `Panel.qml` | DPopout panel: rows, Check now / Update / Clean up |
+
+## Settings
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `flakeDir` | folder | `/etc/nixos` | Flake directory to check (symlinks resolved) |
+| `nixosConfiguration` | string | `""` | NixOS configuration name; empty = the current hostname |
+| `checkIntervalHours` | int (1–168) | `6` | Hours between automatic checks |
+| `updateCommand` | string | `""` | Command the panel's **Update** button runs, inside the flake directory; while it is empty the button is disabled |
+| `checkPackages` | bool | `true` | Evaluate `environment.systemPackages`, the kernel and the Home Manager users' `home.packages` under both locks |
+| `notify` | bool | `true` | Desktop notification once per fresh result with `count > 0` |
+| `githubTokenFile` | file | `""` | Optional fine-grained GitHub token, passed to `nix` through the environment only |
+| `ignoredInputs` | string | `""` | Input names to leave out of the input list, comma or newline separated |
+
+The GitHub token file is validated before any `nix` call: it must exist, be
+owned by the invoking uid, have mode `400` or `600`, live outside the flake
+directory (Nix copies flake directories to the world-readable store), and be
+exactly one line matching `[A-Za-z0-9_]+` (a second line is refused as
+`token_format`). On refusal the check reports the code (`token_missing`,
+`token_format`, `token_owner`, `token_mode`, `token_in-flake`) instead of
+running.
+
+## Check script JSON contract
+
+`scripts/check.sh` prints one JSON object on stdout, valid even on partial
+failures, and — when `--result-file` is given — writes it there, but only when
+the check succeeded, so a failed run never destroys the last known lists:
+
+```json
+{
+  "count": 3,
+  "packages": [
+    {"name": "brave", "old": "1.97.59", "new": "1.98.60", "kind": "changed"}
+  ],
+  "inputs": [
+    {"name": "nixpkgs", "source": "github:NixOS/nixpkgs/nixos-25.05",
+     "oldRev": "abc1234", "newRev": "def5678",
+     "oldDate": "2025-01-01T00:00:00Z", "newDate": "2025-02-01T00:00:00Z"}
+  ],
+  "keys": ["input:nixpkgs:def5678", "pkg:brave:1.98.60"],
+  "fresh": true,
+  "error": null,
+  "checkedAt": "2025-12-28T10:00:00Z"
+}
+```
+
+- `count` is the number of listed rows (package changes + inputs with new
+  commits). An input with new commits counts even when no package version
+  changes.
+- Packages are told apart by name, so a rename shows up as `removed` plus
+  `added`; `kind` is `changed`, `added` or `removed`.
+- Inputs are direct inputs of the flake whose locked content (`narHash`)
+  differs; `oldRev`/`newRev` are short revisions, dates from `lastModified`.
+  Inputs listed in `ignoredInputs` are left out.
+- `keys` is one key per pending row; `fresh` compares it against the previous
+  state file, so the daemon notifies only about updates not seen before.
+- Error codes: `token_missing`, `token_format`, `token_owner`, `token_mode`,
+  `token_in-flake`, `no_flake`, `no-lock`, `lock` (offline / rate limit /
+  bad token classified in the message), `eval`, `missing-dep`, `internal` (a
+  local step such as the temp directory failed). On error the rows still list
+  whatever could be computed, `fresh` is `false` and the state file is not
+  written. A bad invocation (missing option value, unknown option) prints
+  usage on stderr and exits 2 instead of printing JSON.
+
+The last result is kept in `$XDG_DATA_HOME/dms-nixos-updates/last.json`, so a
+restart shows the last check immediately and notifications do not repeat.
+
+## How the check works
+
+1. `nix flake update --flake <dir> --output-lock-file <temp>` writes the lock
+   the update would produce — to a temp directory, never into the flake.
+2. The two locks are compared with `jq` (inputs by `narHash`).
+3. `nix eval --reference-lock-file <lock> <dir>#nixosConfigurations.<name>.config
+   --apply ...` lists the packages (name + version) under each lock; with
+   nothing to update the old list is reused instead of a second eval.
+4. Both lists are diffed by package name.
+
+Every `nix` call runs with a 6-minute timeout, no stdin, and hardened options
+(`accept-flake-config false`, `allow-unsafe-native-code-during-evaluation
+false`, `max-jobs 0`, no builders): nothing is built, flake-provided nix
+config is not accepted, and `builtins.exec` is off. Three calls can run per
+check (one update, two evals), so the script's worst case is 18 minutes —
+the daemon kills it at 20. When Nix cannot reach an input it exits 0 with
+cached revisions; the script detects that ("unable to download" in its
+output) and reports an error instead of presenting a meaningless lock.
+
+## Daemon behaviour
+
+- At start: load the state file; run a check only when the last result is
+  older than `checkIntervalHours`; then check on that interval.
+- After a failed check it retries every 15 minutes (not for token errors,
+  which repeat until the setting is fixed) and keeps showing the last known
+  lists.
+- Notifications: one desktop notification per fresh result with
+  `count > 0` when `notify` is on; deduplicated through the state file.
+- **Update** runs `updateCommand` (set in the plugin settings) inside the
+  flake directory and checks again right away; the button is disabled while
+  `updateCommand` is empty.
+- **Clean up** starts `nix-gc.service` when the system has one (it runs the
+  configured `nix.gc` rules), else plain `nix-collect-garbage`. Starting the
+  service needs system privileges (polkit; typically the `wheel` group), so it
+  runs with `--no-ask-password` and a failure is reported in a toast instead
+  of silently doing nothing.
+
+## IPC
+
+```bash
+dms ipc call nixosUpdates check        # run a check now
+dms ipc call nixosUpdates status       # JSON: count, checking, error, checkedAt, …
+dms ipc call nixosUpdates togglePanel
+dms ipc call nixosUpdates openPanel
+dms ipc call nixosUpdates closePanel
+dms ipc call nixosUpdates update       # run updateCommand
+dms ipc call nixosUpdates cleanup      # run the Nix GC
+```
+
+All handlers return a short status string (`CHECKING`, `OPENED`, `CLOSED`,
+`UPDATING`, …).
+
+## Dependencies
+
+`nix` (flakes, `--output-lock-file`/`--reference-lock-file`; tested with Nix
+2.35.6), `jq`, `bash`, coreutils, `grep`, `sed`, `diffutils` (`cmp`),
+`timeout`, and systemd's `systemctl` plus `nix-collect-garbage` (ships with
+`nix`) for **Clean up**.
+
+## Deferred from the reference plugin
+
+Not ported unless asked: changelog/compare links (`meta.changelog`, compare
+URLs), the "Estimate download size" button (`nix build --dry-run`), a
+standalone Home Manager `homeConfiguration` compare, `flake_as_path`, the
+"restart needed" glyph, Flatpak updates (this host has no Flatpak), and tack
+pin support (no `.tack/` in this flake).

@@ -1,0 +1,39 @@
+{
+  "$schema": "https://github.com/AvengeMedia/DankMaterialShell/raw/refs/heads/master/PLUGINS/plugin-schema.json",
+  "id": "nixosUpdates",
+  "name": "NixOS Updates",
+  "description": "Shows what a NixOS update would bring, like apt list --upgradable: flake inputs with new commits and package version changes, without touching flake.lock. Port of dmopp/nixos-updates (MIT).",
+  "version": "1.0.0",
+  "author": "lepinx",
+  "license": "MIT",
+  "icon": "snowflake",
+  "type": "composite",
+  "capabilities": [
+    "daemon",
+    "dankbar-widget",
+    "ipc"
+  ],
+  "components": {
+    "daemon": "./Daemon.qml",
+    "widget": "./Widget.qml"
+  },
+  "settings": "./Settings.qml",
+  "requires_dms": ">=2.0.0",
+  "dependencies": [
+    "nix",
+    "jq",
+    "bash",
+    "coreutils",
+    "grep",
+    "sed",
+    "diffutils",
+    "timeout",
+    "systemd"
+  ],
+  "permissions": [
+    "settings_read",
+    "settings_write",
+    "process",
+    "shell_execute"
+  ]
+}

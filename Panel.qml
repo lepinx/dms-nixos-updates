@@ -1,0 +1,300 @@
+import QtQuick
+import QtQuick.Layouts
+import Quickshell
+import qs.Common
+import qs.Widgets
+import qs.DCommon.Widgets
+
+// Anchored panel for the nixosUpdates daemon, wrapped around DPopout like the
+// installed bitwarden plugin's KeyboardPanel. The daemon owns it, so IPC
+// (togglePanel/openPanel/closePanel) works without a bar widget, and the bar
+// widget just hands over its anchor before toggling.
+Item {
+    id: root
+
+    property var daemon: null
+    property bool shown: false
+
+    function openPanel() {
+        shown = true;
+        panel.open();
+    }
+
+    function closePanel() {
+        if (shown)
+            shown = false;
+        panel.close();
+    }
+
+    function togglePanel() {
+        if (shown)
+            closePanel();
+        else
+            openPanel();
+    }
+
+    function setTriggerPosition(x, y, width, section, screen, position, thickness, spacing, config) {
+        panel.setTriggerPosition(x, y, width, section, screen, position, thickness, spacing, config);
+    }
+
+    function centerOn(screen) {
+        if (!screen)
+            return;
+        panel.screen = screen;
+        panel.setTriggerPosition(screen.width / 2 - 220, 60, 440, 0, screen, 0, 0, 0, null);
+    }
+
+    DPopout {
+        id: panel
+        layerNamespace: "dms:nixosupdates"
+        screen: null
+        popupWidth: 460
+        // Follow the screen instead of a magic constant: like the built-in
+        // control center popout, the preferred size (580) is clamped to the
+        // space DPopout reports as free around the anchor (100 px inset).
+        popupHeight: {
+            const available = panel.maxBodyHeight > 0 ? panel.maxBodyHeight - 100 : 580;
+            return Math.max(320, Math.min(580, available));
+        }
+        onBackgroundClicked: root.closePanel()
+        onPopoutClosed: root.shown = false
+
+        content: Component {
+            // Fills the popout body (DPopoutHost loads the content with
+            // anchors.fill); the ColumnLayout below adds the content padding.
+            Item {
+                id: contentRoot
+
+                readonly property var result: root.daemon?.lastResult ?? null
+                readonly property bool hasError: (root.daemon?.hasError ?? false)
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: PopoutMetrics.contentPadding
+                    spacing: Theme.spacingM
+
+                    // Header: title, live status, close.
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 36
+
+                        Row {
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: Theme.spacingS
+
+                            DIcon {
+                                name: "snowflake"
+                                size: Theme.iconSize
+                                color: contentRoot.hasError ? Theme.error : ((root.daemon?.pendingCount ?? 0) > 0 ? Theme.tertiary : Theme.primary)
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+
+                            StyledText {
+                                text: "NixOS Updates"
+                                font.pixelSize: Theme.fontSizeLarge
+                                font.weight: Font.Medium
+                                color: Theme.surfaceText
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                        }
+
+                        DActionButton {
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            iconName: "close"
+                            iconSize: Theme.iconSizeSmall
+                            onClicked: root.closePanel()
+                        }
+                    }
+
+                    StyledText {
+                        Layout.fillWidth: true
+                        text: root.daemon?.statusText ?? ""
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: contentRoot.hasError ? Theme.error : Theme.surfaceVariantText
+                        elide: Text.ElideRight
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 3
+                    }
+
+                    // Rows: package changes, then flake inputs with new commits.
+                    // The Flickable fills the remaining height, so the footer
+                    // stays reachable on any screen size.
+                    Flickable {
+                        id: listsFlickable
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.minimumHeight: 120
+                        clip: true
+                        contentHeight: listsColumn.height
+
+                        Column {
+                            id: listsColumn
+                            width: listsFlickable.width
+                            spacing: Theme.spacingM
+
+                            StyledText {
+                                visible: !contentRoot.result
+                                width: parent.width
+                                text: "Never checked. Run Check now to see what an update would bring."
+                                color: Theme.surfaceVariantText
+                                wrapMode: Text.Wrap
+                            }
+
+                            Column {
+                                visible: contentRoot.result && (contentRoot.result.packages?.length ?? 0) === 0 && (contentRoot.result.inputs?.length ?? 0) === 0
+                                width: parent.width
+                                spacing: Theme.spacingS
+
+                                DIcon {
+                                    name: "check_circle"
+                                    size: 28
+                                    color: Theme.primary
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                }
+
+                                StyledText {
+                                    width: parent.width
+                                    horizontalAlignment: Text.AlignHCenter
+                                    text: "Up to date"
+                                    color: Theme.surfaceText
+                                }
+                            }
+
+                            Column {
+                                visible: (contentRoot.result?.packages?.length ?? 0) > 0
+                                width: parent.width
+                                spacing: Theme.spacingS
+
+                                StyledText {
+                                    text: "Package changes"
+                                    font.pixelSize: Theme.fontSizeSmall
+                                    font.weight: Font.Medium
+                                    color: Theme.surfaceVariantText
+                                }
+
+                                Repeater {
+                                    model: contentRoot.result?.packages ?? []
+
+                                    delegate: Row {
+                                        required property var modelData
+                                        width: parent.width
+                                        spacing: Theme.spacingS
+
+                                        Rectangle {
+                                            width: 4
+                                            height: versionColumn.height + 4
+                                            radius: 2
+                                            color: modelData.kind === "added" ? Theme.tertiary : (modelData.kind === "removed" ? Theme.error : Theme.primary)
+                                            anchors.verticalCenter: parent.verticalCenter
+                                        }
+
+                                        Column {
+                                            id: versionColumn
+                                            width: parent.width - 4 - Theme.spacingS
+                                            spacing: 0
+
+                                            StyledText {
+                                                width: parent.width
+                                                text: modelData.name
+                                                font.pixelSize: Theme.fontSizeMedium
+                                                font.weight: Font.Medium
+                                                color: Theme.surfaceText
+                                                elide: Text.ElideRight
+                                            }
+
+                                            StyledText {
+                                                width: parent.width
+                                                text: (modelData.old === "" ? "" : modelData.old) + " \u2192 " + (modelData.new === "" ? "" : modelData.new)
+                                                font.pixelSize: Theme.fontSizeSmall
+                                                color: Theme.surfaceVariantText
+                                                elide: Text.ElideMiddle
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Column {
+                                visible: (contentRoot.result?.inputs?.length ?? 0) > 0
+                                width: parent.width
+                                spacing: Theme.spacingS
+
+                                StyledText {
+                                    text: "Flake inputs with new commits"
+                                    font.pixelSize: Theme.fontSizeSmall
+                                    font.weight: Font.Medium
+                                    color: Theme.surfaceVariantText
+                                }
+
+                                Repeater {
+                                    model: contentRoot.result?.inputs ?? []
+
+                                    delegate: Column {
+                                        required property var modelData
+                                        width: parent.width
+                                        spacing: 0
+
+                                        StyledText {
+                                            width: parent.width
+                                            text: (modelData.source !== "" ? modelData.source : modelData.name)
+                                            font.pixelSize: Theme.fontSizeMedium
+                                            font.weight: Font.Medium
+                                            color: Theme.surfaceText
+                                            elide: Text.ElideMiddle
+                                        }
+
+                                        StyledText {
+                                            width: parent.width
+                                            text: (modelData.oldDate !== "" ? modelData.oldDate.split("T")[0] : "?") + "  " + modelData.oldRev + " \u2192 " + modelData.newRev + (modelData.newDate !== "" ? "  (" + modelData.newDate.split("T")[0] + ")" : "")
+                                            font.pixelSize: Theme.fontSizeSmall
+                                            color: Theme.surfaceVariantText
+                                            elide: Text.ElideMiddle
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Footer actions.
+                    Row {
+                        Layout.fillWidth: true
+                        spacing: Theme.spacingS
+
+                        DButton {
+                            text: "Check now"
+                            buttonHeight: 36
+                            enabled: !(root.daemon?.checking ?? false)
+                            backgroundColor: root.daemon?.checking ? Theme.withAlpha(Theme.surfaceContainerHigh, 0.9) : Theme.withAlpha(Theme.primary, 0.15)
+                            textColor: Theme.primary
+                            onClicked: root.daemon?.checkNow()
+                        }
+
+                        DButton {
+                            text: "Update"
+                            buttonHeight: 36
+                            // Nothing to run: no updateCommand set, so the
+                            // button stays disabled instead of failing silently.
+                            enabled: !(root.daemon?.updating ?? false) && (root.daemon?.updateCommand ?? "") !== ""
+                            backgroundColor: root.daemon?.updating ? Theme.withAlpha(Theme.surfaceContainerHigh, 0.9) : Theme.withAlpha(Theme.primary, 0.15)
+                            textColor: Theme.primary
+                            tooltipText: (root.daemon?.updateCommand ?? "") !== "" ? null : "Set an update command in the plugin settings"
+                            onClicked: root.daemon?.runUpdate()
+                        }
+
+                        DButton {
+                            text: "Clean up"
+                            buttonHeight: 36
+                            enabled: !(root.daemon?.cleaning ?? false)
+                            backgroundColor: Theme.withAlpha(Theme.surfaceContainerHigh, 0.9)
+                            textColor: Theme.surfaceText
+                            onClicked: root.daemon?.runCleanup()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

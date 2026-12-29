@@ -1,0 +1,331 @@
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import qs.Common
+import qs.Modules.Plugins
+import qs.Services
+
+PluginComponent {
+    id: root
+
+    pluginId: "nixosUpdates"
+    pluginService: PluginService
+
+    // Same defaults as Settings.qml; stored plugin settings override them.
+    readonly property string flakeDir: String(pluginData.flakeDir ?? "/etc/nixos")
+    readonly property string nixosConfiguration: String(pluginData.nixosConfiguration ?? "")
+    readonly property int checkIntervalHours: {
+        const parsed = parseInt(pluginData.checkIntervalHours, 10);
+        return (isNaN(parsed) || parsed < 1) ? 6 : Math.min(parsed, 168);
+    }
+    readonly property string updateCommand: String(pluginData.updateCommand ?? "")
+    readonly property bool checkPackages: (pluginData.checkPackages ?? true) === true
+    readonly property bool notify: (pluginData.notify ?? true) === true
+    readonly property string githubTokenFile: String(pluginData.githubTokenFile ?? "")
+    readonly property string ignoredInputs: String(pluginData.ignoredInputs ?? "")
+
+    // The plugin source is mounted read-only, so the script runs through bash
+    // and resolves its own directory; store files are not executable.
+    readonly property string pluginDir: {
+        let url = Qt.resolvedUrl(".").toString();
+        if (url.startsWith("file://"))
+            url = url.substring(7);
+        while (url.endsWith("/"))
+            url = url.substring(0, url.length - 1);
+        return url;
+    }
+
+    readonly property string dataDir: {
+        const home = Quickshell.env("HOME") || "";
+        const base = Quickshell.env("XDG_DATA_HOME") || (home + "/.local/share");
+        return base + "/dms-nixos-updates";
+    }
+    readonly property string stateFile: dataDir + "/last.json"
+
+    // Last known good result (from the state file across restarts) and the
+    // transient error of the latest run; the widget and panel read both.
+    property var lastResult: null
+    property string lastError: ""
+    property bool checking: false
+    property bool updating: false
+    property bool cleaning: false
+
+    readonly property int pendingCount: lastResult?.count ?? 0
+    readonly property bool hasError: lastError !== ""
+    readonly property string checkedAtText: {
+        const iso = lastResult?.checkedAt ?? "";
+        return iso ? iso.replace("T", " ").replace(/\.\d+Z$/, " UTC").replace(/Z$/, " UTC") : "";
+    }
+
+    // Reason shown in the widget tooltip and the panel status line.
+    readonly property string statusText: {
+        if (checking)
+            return "Checking…";
+        if (updating)
+            return "Updating…";
+        if (cleaning)
+            return "Collecting garbage…";
+        if (hasError)
+            return lastError;
+        if (!lastResult)
+            return "Never checked";
+        if (pendingCount === 0)
+            return "Up to date (" + (checkedAtText || "unknown time") + ")";
+        return pendingCount + " update" + (pendingCount === 1 ? "" : "s") + " pending (" + (checkedAtText || "unknown time") + ")";
+    }
+
+    function settingArgs() {
+        return ["--flake-dir", flakeDir,
+                "--configuration", nixosConfiguration,
+                "--packages", checkPackages ? "1" : "0",
+                "--token-file", githubTokenFile,
+                "--ignored-inputs", ignoredInputs,
+                "--result-file", stateFile];
+    }
+
+    function readState() {
+        stateView.path = "";
+        stateView.path = stateFile;
+        const text = (stateView.text() || "").trim();
+        if (!text)
+            return null;
+        try {
+            const parsed = JSON.parse(text);
+            return parsed && typeof parsed === "object" ? parsed : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    Component.onCompleted: {
+        lastResult = readState();
+        // First check runs only when the last result is older than the
+        // interval (the reference service's startup behavior).
+        if (!lastResult || !lastResult.checkedAt || isStale(lastResult.checkedAt))
+            Qt.callLater(root.checkNow);
+        checkTimer.restart();
+    }
+
+    function isoToMs(iso) {
+        return Date.parse(iso) || 0;
+    }
+
+    function isStale(iso) {
+        const ageMs = Date.now() - isoToMs(iso);
+        return ageMs >= checkIntervalHours * 3600 * 1000;
+    }
+
+    function checkNow() {
+        if (checking)
+            return;
+        checking = true;
+        // 20-minute kill: the script's own worst case is three nix calls at
+        // 6 minutes each (18 minutes), so a wedged run never waits forever.
+        Proc.runCommand("nixosUpdates.check", ["bash", pluginDir + "/scripts/check.sh"].concat(settingArgs()), (stdout, exitCode) => {
+            root.checking = false;
+            root.handleCheckOutput(stdout, exitCode);
+        }, 0, 20 * 60 * 1000);
+    }
+
+    function handleCheckOutput(stdout, exitCode) {
+        let result = null;
+        try {
+            result = JSON.parse((stdout || "").trim());
+        } catch (e) {
+            result = null;
+        }
+        if (!result || typeof result.checkedAt !== "string") {
+            root.lastError = "check script produced no valid JSON (exit " + exitCode + ")";
+            root.scheduleRetry();
+            return;
+        }
+        const error = result.error ?? null;
+        root.lastError = error ? (error.code + ": " + error.message) : "";
+        if (!error) {
+            root.lastResult = result;
+            root.notifyFresh(result);
+            root.checkTimer.restart();
+        } else if (!error.code.startsWith("token_")) {
+            // Token errors repeat until the setting is fixed; everything else
+            // (offline, nix failure) is worth retrying sooner, like the
+            // reference service's 15-minute retry.
+            root.scheduleRetry();
+        }
+    }
+
+    function scheduleRetry() {
+        retryTimer.restart();
+    }
+
+    Timer {
+        id: checkTimer
+        interval: root.checkIntervalHours * 3600 * 1000
+        onTriggered: root.checkNow()
+    }
+
+    Timer {
+        id: retryTimer
+        interval: 15 * 60 * 1000
+        onTriggered: root.checkNow()
+    }
+
+    // Notify once per fresh result: the check script compares the pending
+    // keys of this result against the previous state file, so a restart never
+    // repeats the notification for updates the user has already seen.
+    function notifyFresh(result) {
+        if (!root.notify || !result.fresh || (result.count ?? 0) <= 0)
+            return;
+        const body = (result.count === 1) ? "1 update pending" : (result.count + " updates pending");
+        Proc.runCommand("nixosUpdates.notify", [Proc.dmsBin, "notify", "--app", "NixOS Updates", "--icon", "package", "--timeout", "8000", "NixOS Updates", body]);
+    }
+
+    // Runs the configured update command in the flake directory. $2 expands
+    // unquoted on purpose: the whole command string is the user's own setting.
+    function runUpdate() {
+        if (root.updating || root.updateCommand.trim() === "")
+            return;
+        root.updating = true;
+        Proc.runCommand("nixosUpdates.update", ["sh", "-c", 'cd "$1" && exec $2', "_", root.flakeDir, root.updateCommand], (stdout, exitCode) => {
+            root.updating = false;
+            if (exitCode === 0) {
+                ToastService.showInfo("Update finished");
+                // flake.lock just moved: check again right away so the widget
+                // drops to 0 without waiting for the interval.
+                Qt.callLater(root.checkNow);
+            } else {
+                ToastService.showError("Update failed (exit " + exitCode + ")");
+            }
+        }, 0, 60 * 60 * 1000);
+    }
+
+    // Clean up after the reference cleanup.sh: nix-gc.service when the system
+    // has one (it runs the configured nix.gc rules), else plain
+    // nix-collect-garbage. Starting the service needs system privileges
+    // (polkit), so --no-ask-password keeps a headless prompt from hanging the
+    // call and the toast reports the failure instead of hiding it.
+    function runCleanup() {
+        if (root.cleaning)
+            return;
+        root.cleaning = true;
+        Proc.runCommand("nixosUpdates.gcProbe", ["systemctl", "cat", "nix-gc.service"], (probeOut, probeCode) => {
+            const useService = probeCode === 0;
+            const args = useService ? ["systemctl", "--no-ask-password", "start", "nix-gc.service"] : ["nix-collect-garbage"];
+            Proc.runCommand("nixosUpdates.cleanup", args, (stdout, exitCode) => {
+                root.cleaning = false;
+                if (exitCode === 0) {
+                    ToastService.showInfo("Nix garbage collection done");
+                } else if (useService) {
+                    ToastService.showError("nix-gc.service failed (exit " + exitCode + "); starting it needs system privileges (polkit)");
+                } else {
+                    ToastService.showError("nix-collect-garbage failed (exit " + exitCode + "); it may lack permissions on the store");
+                }
+            }, 0, 60 * 60 * 1000);
+        });
+    }
+
+    // Panel anchoring, filled by the bar widget before each toggle (the
+    // bitwarden pattern); IPC open/toggle falls back to the last anchor or the
+    // primary screen.
+    property var lastAnchor: null
+
+    function setAnchor(item, x, y, width, section, screen, position, thickness, spacing, config) {
+        lastAnchor = {
+            item: item,
+            x: x,
+            y: y,
+            width: width,
+            section: section,
+            screen: screen,
+            position: position,
+            thickness: thickness,
+            spacing: spacing,
+            config: config
+        };
+    }
+
+    function anchorPanel() {
+        const a = lastAnchor;
+        const screen = a?.screen ?? CompositorService.getFocusedScreen() ?? Quickshell.screens[0] ?? null;
+        if (a && screen)
+            panelView.setTriggerPosition(a.x, a.y, a.width, a.section ?? 0, screen, a.position ?? 0, a.thickness ?? 0, a.spacing ?? 0, a.config ?? null);
+        else
+            panelView.centerOn(screen);
+    }
+
+    function togglePanel() {
+        if (panelView.shown) {
+            closePanel();
+        } else {
+            anchorPanel();
+            panelView.openPanel();
+        }
+    }
+
+    function openPanel() {
+        if (panelView.shown)
+            return;
+        anchorPanel();
+        panelView.openPanel();
+    }
+
+    function closePanel() {
+        panelView.closePanel();
+    }
+
+    IpcHandler {
+        target: "nixosUpdates"
+
+        function check(): string {
+            root.checkNow();
+            return root.checking ? "CHECKING" : "QUEUED";
+        }
+
+        function status(): string {
+            return JSON.stringify({
+                "count": root.pendingCount,
+                "checking": root.checking,
+                "updating": root.updating,
+                "cleaning": root.cleaning,
+                "error": root.hasError ? root.lastError : null,
+                "checkedAt": root.lastResult?.checkedAt ?? null,
+                "stateFile": root.stateFile
+            });
+        }
+
+        function togglePanel(): string {
+            root.togglePanel();
+            return root.panelView.shown ? "OPENED" : "CLOSED";
+        }
+
+        function openPanel(): string {
+            root.openPanel();
+            return "OPENED";
+        }
+
+        function closePanel(): string {
+            root.closePanel();
+            return "CLOSED";
+        }
+
+        function update(): string {
+            root.runUpdate();
+            return root.updating ? "UPDATING" : "SKIPPED";
+        }
+
+        function cleanup(): string {
+            root.runCleanup();
+            return root.cleaning ? "CLEANING" : "SKIPPED";
+        }
+    }
+
+    FileView {
+        id: stateView
+        blockLoading: true
+        printErrors: false
+    }
+
+    Panel {
+        id: panelView
+        daemon: root
+    }
+}
