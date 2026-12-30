@@ -201,10 +201,11 @@ and while the garbage collection runs it says so.
 
 - At start: load the state file; run a check only when the last result is
   older than `checkIntervalHours`; then check on that interval.
-- After a failed check it retries every 15 minutes (not for token errors,
-  which repeat until the setting is fixed) and keeps showing the last known
-  lists. The regular interval stays armed after every check, failures
-  included.
+- After a failed lock resolve (`lock`: no network, GitHub quota) it retries
+  every 15 minutes and keeps showing the last known lists. Other errors
+  (`no_flake`, `no-lock`, `eval`, `missing-dep`, `internal`, the token codes)
+  repeat until something changes, so they wait for the regular interval. The
+  interval stays armed after every check, failures included.
 - The flake's `flake.lock` is watched: when it changes (an update run in a
   terminal, `nju`, the Update button), a check follows once the writes settle
   (20 s), so the count drops without waiting for the interval. A fingerprint
@@ -214,10 +215,11 @@ and while the garbage collection runs it says so.
 - Notifications: one desktop notification per fresh result with
   `count > 0` when `notify` is on; deduplicated through the state file.
 - **Update** runs `updateCommand` (set in the plugin settings) inside the
-  flake directory and checks again right away; the button is disabled while
-  `updateCommand` is empty. The check after a successful update re-resolves
-  the lock (`--lock-ttl 0` for that one check) so it compares against the
-  just-bumped `flake.lock` instead of the cached pre-update one.
+  flake directory through a shell, so quotes, `&&` and pipes work as typed,
+  and checks again right away; the button is disabled while `updateCommand`
+  is empty. The check after a successful update re-resolves the lock
+  (`--lock-ttl 0` for that one check) so it compares against the just-bumped
+  `flake.lock` instead of the cached pre-update one.
 - **Clean up** starts `nix-gc.service` when the system has one (it runs the
   configured `nix.gc` rules), else plain `nix-collect-garbage`. Starting the
   service needs system privileges (polkit; typically the `wheel` group), so it

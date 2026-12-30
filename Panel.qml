@@ -46,15 +46,15 @@ Item {
         root.daemon?.openDetails();
     }
 
-    function setTriggerPosition(x, y, width, section, screen, position, thickness, spacing, config) {
-        panel.setTriggerPosition(x, y, width, section, screen, position, thickness, spacing, config);
+    function setTriggerPosition(x, y, width, section, screen, position, thickness, spacing, config, sourceItem) {
+        panel.setTriggerPosition(x, y, width, section, screen, position, thickness, spacing, config, sourceItem);
     }
 
     function centerOn(screen) {
         if (!screen)
             return;
         panel.screen = screen;
-        panel.setTriggerPosition(screen.width / 2 - 220, 60, 440, 0, screen, 0, 0, 0, null);
+        panel.setTriggerPosition(screen.width / 2 - 220, 60, 440, 0, screen, 0, 0, 0, null, null);
     }
 
     DPopout {

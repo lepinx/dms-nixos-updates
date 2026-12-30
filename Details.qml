@@ -39,15 +39,15 @@ Item {
             openPanel();
     }
 
-    function setTriggerPosition(x, y, width, section, screen, position, thickness, spacing, config) {
-        panel.setTriggerPosition(x, y, width, section, screen, position, thickness, spacing, config);
+    function setTriggerPosition(x, y, width, section, screen, position, thickness, spacing, config, sourceItem) {
+        panel.setTriggerPosition(x, y, width, section, screen, position, thickness, spacing, config, sourceItem);
     }
 
     function centerOn(screen) {
         if (!screen)
             return;
         panel.screen = screen;
-        panel.setTriggerPosition(screen.width / 2 - 320, 60, 640, 0, screen, 0, 0, 0, null);
+        panel.setTriggerPosition(screen.width / 2 - 320, 60, 640, 0, screen, 0, 0, 0, null, null);
     }
 
     function matches(text) {
@@ -231,7 +231,7 @@ Item {
                                 StyledText {
                                     Layout.fillWidth: true
                                     horizontalAlignment: Text.AlignHCenter
-                                    text: root.query !== "" ? "No matching updates" : "Up to date"
+                                    text: root.query !== "" ? "No matching updates" : ((contentRoot.result?.count ?? 0) === 0 ? "Up to date" : "No updates of this kind")
                                     color: Theme.surfaceText
                                 }
                             }

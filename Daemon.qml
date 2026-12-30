@@ -177,10 +177,11 @@ PluginComponent {
             root.lastResult = result;
             root.persistLockStamp();
             root.notifyFresh(result);
-        } else if (!error.code.startsWith("token_")) {
-            // Token errors repeat until the setting is fixed; everything else
-            // (offline, nix failure) is worth retrying sooner, like the
-            // reference service's 15-minute retry.
+        } else if (error.code === "lock") {
+            // Only a lock resolve that failed on the network or the GitHub
+            // quota is worth retrying sooner: the other errors repeat until
+            // something changes (token setting, flake path, the configuration
+            // under the new lock), so they wait for the regular interval.
             root.scheduleRetry();
         }
     }
@@ -289,14 +290,14 @@ PluginComponent {
         Proc.runCommand("nixosUpdates.notify", [Proc.dmsBin, "notify", "--app", "NixOS Updates", "--icon", "package", "--timeout", "8000", "NixOS Updates", body]);
     }
 
-    // Runs the configured update command in the flake directory. $2 expands
-    // unquoted on purpose: the whole command string is the user's own setting.
+    // Runs the configured update command in the flake directory, through a
+    // shell so quotes, && and pipes in the setting work as typed.
     function runUpdate() {
         if (root.updating || root.updateCommand.trim() === "")
             return;
         root.updating = true;
         root.busyElapsedSeconds = 0;
-        Proc.runCommand("nixosUpdates.update", ["sh", "-c", 'cd "$1" && exec $2', "_", root.flakeDir, root.updateCommand], (stdout, exitCode) => {
+        Proc.runCommand("nixosUpdates.update", ["sh", "-c", 'cd "$1" || exit 1; exec sh -c "$2"', "_", root.flakeDir, root.updateCommand], (stdout, exitCode) => {
             root.updating = false;
             root.busyElapsedSeconds = 0;
             if (exitCode === 0) {
