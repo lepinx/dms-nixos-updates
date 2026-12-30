@@ -112,7 +112,7 @@ Item {
                     // Header: title, live status, close.
                     Item {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 36
+                        Layout.preferredHeight: Theme.buttonHeightXS + Theme.spacingXS
 
                         Row {
                             anchors.left: parent.left
@@ -170,7 +170,7 @@ Item {
 
                         DButton {
                             text: "All"
-                            buttonHeight: 32
+                            buttonHeight: Theme.buttonHeightXS
                             backgroundColor: root.kindFilter === "all" ? Theme.withAlpha(Theme.primary, 0.2) : Theme.withAlpha(Theme.surfaceContainerHigh, 0.9)
                             textColor: root.kindFilter === "all" ? Theme.primary : Theme.surfaceText
                             onClicked: root.kindFilter = "all"
@@ -178,7 +178,7 @@ Item {
 
                         DButton {
                             text: "Packages"
-                            buttonHeight: 32
+                            buttonHeight: Theme.buttonHeightXS
                             backgroundColor: root.kindFilter === "packages" ? Theme.withAlpha(Theme.primary, 0.2) : Theme.withAlpha(Theme.surfaceContainerHigh, 0.9)
                             textColor: root.kindFilter === "packages" ? Theme.primary : Theme.surfaceText
                             onClicked: root.kindFilter = "packages"
@@ -186,7 +186,7 @@ Item {
 
                         DButton {
                             text: "Inputs"
-                            buttonHeight: 32
+                            buttonHeight: Theme.buttonHeightXS
                             backgroundColor: root.kindFilter === "inputs" ? Theme.withAlpha(Theme.primary, 0.2) : Theme.withAlpha(Theme.surfaceContainerHigh, 0.9)
                             textColor: root.kindFilter === "inputs" ? Theme.primary : Theme.surfaceText
                             onClicked: root.kindFilter = "inputs"
@@ -412,7 +412,7 @@ Item {
 
                         DButton {
                             text: "Check now"
-                            buttonHeight: 36
+                            buttonHeight: Theme.buttonHeightXS + Theme.spacingXS
                             enabled: !(root.daemon?.checking ?? false)
                             backgroundColor: root.daemon?.checking ? Theme.withAlpha(Theme.surfaceContainerHigh, 0.9) : Theme.withAlpha(Theme.primary, 0.15)
                             textColor: Theme.primary
@@ -421,7 +421,7 @@ Item {
 
                         DButton {
                             text: "Update"
-                            buttonHeight: 36
+                            buttonHeight: Theme.buttonHeightXS + Theme.spacingXS
                             enabled: !(root.daemon?.updating ?? false) && (root.daemon?.updateCommand ?? "") !== ""
                             backgroundColor: root.daemon?.updating ? Theme.withAlpha(Theme.surfaceContainerHigh, 0.9) : Theme.withAlpha(Theme.primary, 0.15)
                             textColor: Theme.primary
@@ -431,7 +431,7 @@ Item {
 
                         DButton {
                             text: "Clean up"
-                            buttonHeight: 36
+                            buttonHeight: Theme.buttonHeightXS + Theme.spacingXS
                             enabled: !(root.daemon?.cleaning ?? false)
                             backgroundColor: Theme.withAlpha(Theme.surfaceContainerHigh, 0.9)
                             textColor: Theme.surfaceText

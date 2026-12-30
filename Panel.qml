@@ -108,7 +108,7 @@ Item {
                     // Header: title, live status, close.
                     Item {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 36
+                        Layout.preferredHeight: Theme.buttonHeightXS + Theme.spacingXS
 
                         Row {
                             anchors.left: parent.left
@@ -385,7 +385,7 @@ Item {
                     // reference panel).
                     DButton {
                         Layout.fillWidth: true
-                        buttonHeight: 32
+                        buttonHeight: Theme.buttonHeightXS
                         visible: contentRoot.rowPlan.cut && contentRoot.rowPlan.total > 0
                         text: contentRoot.rowPlan.hidden + " more \u00b7 show all " + contentRoot.rowPlan.total + " updates"
                         backgroundColor: Theme.withAlpha(Theme.surfaceContainerHigh, 0.9)
@@ -395,7 +395,7 @@ Item {
 
                     DButton {
                         Layout.fillWidth: true
-                        buttonHeight: 32
+                        buttonHeight: Theme.buttonHeightXS
                         visible: !contentRoot.rowPlan.cut && contentRoot.rowPlan.total > 0
                         text: "Show all " + contentRoot.rowPlan.total + " updates in the details"
                         backgroundColor: Theme.withAlpha(Theme.surfaceContainerHigh, 0.9)
@@ -410,7 +410,7 @@ Item {
 
                         DButton {
                             text: "Check now"
-                            buttonHeight: 36
+                            buttonHeight: Theme.buttonHeightXS + Theme.spacingXS
                             enabled: !(root.daemon?.checking ?? false)
                             backgroundColor: root.daemon?.checking ? Theme.withAlpha(Theme.surfaceContainerHigh, 0.9) : Theme.withAlpha(Theme.primary, 0.15)
                             textColor: Theme.primary
@@ -419,7 +419,7 @@ Item {
 
                         DButton {
                             text: "Update"
-                            buttonHeight: 36
+                            buttonHeight: Theme.buttonHeightXS + Theme.spacingXS
                             // Nothing to run: no updateCommand set, so the
                             // button stays disabled instead of failing silently.
                             enabled: !(root.daemon?.updating ?? false) && (root.daemon?.updateCommand ?? "") !== ""
@@ -431,7 +431,7 @@ Item {
 
                         DButton {
                             text: "Clean up"
-                            buttonHeight: 36
+                            buttonHeight: Theme.buttonHeightXS + Theme.spacingXS
                             enabled: !(root.daemon?.cleaning ?? false)
                             backgroundColor: Theme.withAlpha(Theme.surfaceContainerHigh, 0.9)
                             textColor: Theme.surfaceText

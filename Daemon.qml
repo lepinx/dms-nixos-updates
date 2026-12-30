@@ -133,10 +133,16 @@ PluginComponent {
         return ageMs >= checkIntervalHours * 3600 * 1000;
     }
 
+    // Fingerprint of the flake.lock this check compares against, captured
+    // when it starts: the file can change while the check runs, and the stamp
+    // saved afterwards has to be the one the result came from.
+    property string checkLockStamp: ""
+
     function checkNow(forceLock) {
         if (checking)
             return;
         checking = true;
+        checkLockStamp = lockReady === true ? currentLockStamp() : "";
         busyElapsedSeconds = 0;
         // 20-minute kill: the script's own worst case is three nix calls at
         // 6 minutes each (18 minutes), so a wedged run never waits forever.
@@ -223,9 +229,9 @@ PluginComponent {
     }
 
     function persistLockStamp() {
-        if (!root.lockReady)
+        if (!root.lockReady || root.checkLockStamp === "")
             return;
-        lockStampAdapter.stamp = root.currentLockStamp();
+        lockStampAdapter.stamp = root.checkLockStamp;
         try {
             lockStampView.writeAdapter();
         } catch (e) {}
@@ -247,7 +253,10 @@ PluginComponent {
             // path, or a check that finished while the timer was running).
             if (saved === root.currentLockStamp())
                 return;
-            root.checkNow();
+            // The cached upstream resolve may predate the change or belong to
+            // the previous flake directory after a settings edit, so this
+            // check resolves again.
+            root.checkNow(true);
         }
     }
 
@@ -315,29 +324,46 @@ PluginComponent {
 
     // Clean up after the reference cleanup.sh: nix-gc.service when the system
     // has one (it runs the configured nix.gc rules), else plain
-    // nix-collect-garbage. Starting the service needs system privileges
-    // (polkit), so --no-ask-password keeps a headless prompt from hanging the
-    // call and the toast reports the failure instead of hiding it.
+    // nix-collect-garbage. Starting the system unit needs polkit approval, so
+    // the prompt is left enabled for the DMS polkit agent, and when it is
+    // denied or the unit fails, the user's own nix-collect-garbage still runs.
     function runCleanup() {
         if (root.cleaning)
             return;
         root.cleaning = true;
         root.busyElapsedSeconds = 0;
         Proc.runCommand("nixosUpdates.gcProbe", ["systemctl", "cat", "nix-gc.service"], (probeOut, probeCode) => {
-            const useService = probeCode === 0;
-            const args = useService ? ["systemctl", "--no-ask-password", "start", "nix-gc.service"] : ["nix-collect-garbage"];
-            Proc.runCommand("nixosUpdates.cleanup", args, (stdout, exitCode) => {
+            if (probeCode === 0)
+                root.startGcService();
+            else
+                root.collectGarbage(false);
+        });
+    }
+
+    function startGcService() {
+        Proc.runCommand("nixosUpdates.cleanup", ["systemctl", "start", "nix-gc.service"], (stdout, exitCode) => {
+            if (exitCode === 0) {
                 root.cleaning = false;
                 root.busyElapsedSeconds = 0;
-                if (exitCode === 0) {
-                    ToastService.showInfo("Nix garbage collection done");
-                } else if (useService) {
-                    ToastService.showError("nix-gc.service failed (exit " + exitCode + "); starting it needs system privileges (polkit)");
-                } else {
-                    ToastService.showError("nix-collect-garbage failed (exit " + exitCode + "); it may lack permissions on the store");
-                }
-            }, 0, 60 * 60 * 1000);
-        });
+                ToastService.showInfo("Nix garbage collection done");
+                return;
+            }
+            root.collectGarbage(true);
+        }, 0, 60 * 60 * 1000);
+    }
+
+    function collectGarbage(serviceFailed) {
+        Proc.runCommand("nixosUpdates.cleanup", ["nix-collect-garbage"], (stdout, exitCode) => {
+            root.cleaning = false;
+            root.busyElapsedSeconds = 0;
+            if (exitCode === 0) {
+                ToastService.showInfo(serviceFailed
+                    ? "Nix garbage collection done (nix-gc.service was not started)"
+                    : "Nix garbage collection done");
+            } else {
+                ToastService.showError("nix-collect-garbage failed (exit " + exitCode + "); it may lack permissions on the store");
+            }
+        }, 0, 60 * 60 * 1000);
     }
 
     // Panel anchoring, filled by the bar widget before each toggle; IPC

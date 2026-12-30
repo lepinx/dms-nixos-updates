@@ -208,9 +208,11 @@ and while the garbage collection runs it says so.
   interval stays armed after every check, failures included.
 - The flake's `flake.lock` is watched: when it changes (an update run in a
   terminal, `nju`, the Update button), a check follows once the writes settle
-  (20 s), so the count drops without waiting for the interval. A fingerprint
-  of the lock the last successful check saw is kept in
-  `<state dir>/lock-stamp.json`, so a change made while the shell was off
+  (20 s), so the count drops without waiting for the interval. That check
+  re-resolves the upstream lock (`--lock-ttl 0`), because the cached resolve
+  may predate the change or belong to the previous flake directory. A
+  fingerprint of the lock the last successful check compared against is kept
+  in `<state dir>/lock-stamp.json`, so a change made while the shell was off
   triggers a check on the next start as well.
 - Notifications: one desktop notification per fresh result with
   `count > 0` when `notify` is on; deduplicated through the state file.
@@ -222,9 +224,9 @@ and while the garbage collection runs it says so.
   `flake.lock` instead of the cached pre-update one.
 - **Clean up** starts `nix-gc.service` when the system has one (it runs the
   configured `nix.gc` rules), else plain `nix-collect-garbage`. Starting the
-  service needs system privileges (polkit; typically the `wheel` group), so it
-  runs with `--no-ask-password` and a failure is reported in a toast instead
-  of silently doing nothing.
+  system unit needs polkit approval, so the prompt is left enabled for the
+  DMS polkit agent; if it is denied or the unit fails, the user's own
+  `nix-collect-garbage` runs instead and the toast says so.
 
 ## IPC
 
