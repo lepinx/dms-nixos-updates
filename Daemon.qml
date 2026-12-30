@@ -175,6 +175,7 @@ PluginComponent {
         checkTimer.restart();
         if (!error) {
             root.lastResult = result;
+            root.persistLockStamp();
             root.notifyFresh(result);
         } else if (!error.code.startsWith("token_")) {
             // Token errors repeat until the setting is fixed; everything else
@@ -186,23 +187,47 @@ PluginComponent {
 
     // The user's own update (nju, another terminal, the Update button)
     // rewrites flake.lock, and the count must not keep showing the pre-update
-    // result until the interval. The lock file is watched and a check follows
-    // once the writes settle, like the reference service's 20 s settle delay.
-    property string lockStamp: ""
+    // result until the interval. The lock content is fingerprinted and the
+    // fingerprint the last successful check saw is persisted next to the
+    // result, so a change made while the shell was off is caught on the next
+    // start too; a check follows once the writes settle, like the reference
+    // service's 20 s settle delay.
     property bool lockTouched: false
+    property bool lockReady: false
+    property bool stampReady: false
 
-    function noteLockText() {
-        const text = flakeLockView.text() ?? "";
-        if (root.lockStamp === "") {
-            // First load: just remember the content the last result was made
-            // from; staleness is the startup check's business.
-            root.lockStamp = text;
-            return;
+    function lockFingerprint(text) {
+        // FNV-1a: only needs to detect a changed flake.lock.
+        let h = 0x811c9dc5;
+        for (let i = 0; i < text.length; i++) {
+            h ^= text.charCodeAt(i);
+            h = Math.imul(h, 0x01000193) >>> 0;
         }
-        if (text === root.lockStamp)
+        return h.toString(16) + ":" + text.length;
+    }
+
+    function currentLockStamp() {
+        return lockFingerprint(flakeLockView.text() ?? "");
+    }
+
+    function compareLockStamp() {
+        if (!root.lockReady || !root.stampReady)
             return;
+        if ((lockStampAdapter.stamp ?? "") === root.currentLockStamp())
+            return;
+        // Unknown or different lock: the last result was computed against
+        // another flake.lock (or before the stamp existed), so check again.
         root.lockTouched = true;
         settleTimer.restart();
+    }
+
+    function persistLockStamp() {
+        if (!root.lockReady)
+            return;
+        lockStampAdapter.stamp = root.currentLockStamp();
+        try {
+            lockStampView.writeAdapter();
+        } catch (e) {}
     }
 
     Timer {
@@ -216,12 +241,11 @@ PluginComponent {
                 return;
             }
             root.lockTouched = false;
-            const text = flakeLockView.text() ?? "";
-            // The Update button already checks right after it finishes; a
-            // lock whose content matches the stamp was handled there.
-            if (text === root.lockStamp)
+            const saved = lockStampAdapter.stamp ?? "";
+            // A check already ran and persisted this lock (the Update button
+            // path, or a check that finished while the timer was running).
+            if (saved === root.currentLockStamp())
                 return;
-            root.lockStamp = text;
             root.checkNow();
         }
     }
@@ -483,8 +507,34 @@ PluginComponent {
         watchChanges: true
         printErrors: false
         onFileChanged: flakeLockView.reload()
-        onLoaded: root.noteLockText()
-        onLoadFailed: error => {}
+        onLoaded: {
+            root.lockReady = true;
+            root.compareLockStamp();
+        }
+        onLoadFailed: error => {
+            root.lockReady = true;
+            root.compareLockStamp();
+        }
+    }
+
+    FileView {
+        id: lockStampView
+        path: root.dataDir + "/lock-stamp.json"
+        blockLoading: true
+        printErrors: false
+        onLoaded: {
+            root.stampReady = true;
+            root.compareLockStamp();
+        }
+        onLoadFailed: error => {
+            root.stampReady = true;
+            root.compareLockStamp();
+        }
+
+        JsonAdapter {
+            id: lockStampAdapter
+            property string stamp: ""
+        }
     }
 
     Panel {

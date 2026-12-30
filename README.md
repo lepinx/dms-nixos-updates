@@ -207,7 +207,10 @@ and while the garbage collection runs it says so.
   included.
 - The flake's `flake.lock` is watched: when it changes (an update run in a
   terminal, `nju`, the Update button), a check follows once the writes settle
-  (20 s), so the count drops without waiting for the interval.
+  (20 s), so the count drops without waiting for the interval. A fingerprint
+  of the lock the last successful check saw is kept in
+  `<state dir>/lock-stamp.json`, so a change made while the shell was off
+  triggers a check on the next start as well.
 - Notifications: one desktop notification per fresh result with
   `count > 0` when `notify` is on; deduplicated through the state file.
 - **Update** runs `updateCommand` (set in the plugin settings) inside the
