@@ -5,8 +5,8 @@ import qs.Common
 import qs.Widgets
 import qs.DCommon.Widgets
 
-// Anchored panel for the nixosUpdates daemon, wrapped around DPopout like the
-// installed bitwarden plugin's KeyboardPanel. The daemon owns it, so IPC
+// Anchored panel for the nixosUpdates daemon, wrapped around DPopout. The
+// daemon owns it, so IPC
 // (togglePanel/openPanel/closePanel) works without a bar widget, and the bar
 // widget just hands over its anchor before toggling. Compact mode: like the
 // reference panel, at most 8 rows in all — where the list is cut, one button
@@ -200,7 +200,7 @@ Item {
                     // Rows: package changes, then flake inputs with new commits.
                     // The Flickable fills the remaining height, so the footer
                     // stays reachable on any screen size.
-                    Flickable {
+                    DFlickable {
                         id: listsFlickable
                         Layout.fillWidth: true
                         Layout.fillHeight: true
@@ -229,7 +229,7 @@ Item {
                                 DIcon {
                                     Layout.alignment: Qt.AlignHCenter
                                     name: "check_circle"
-                                    size: 28
+                                    size: Theme.iconSizeLarge
                                     color: Theme.primary
                                 }
 
@@ -275,11 +275,11 @@ Item {
                                             spacing: Theme.spacingS
 
                                             Rectangle {
-                                                Layout.preferredWidth: 4
+                                                Layout.preferredWidth: Theme.spacingXS
                                                 Layout.fillHeight: true
                                                 Layout.topMargin: 2
                                                 Layout.bottomMargin: 2
-                                                radius: 2
+                                                radius: Theme.cornerRadiusXXS
                                                 color: modelData.kind === "added" ? Theme.tertiary : (modelData.kind === "removed" ? Theme.error : Theme.primary)
                                             }
 

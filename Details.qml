@@ -195,7 +195,7 @@ Item {
 
                     // The table, one section per kind, same order as the
                     // compact panel.
-                    Flickable {
+                    DFlickable {
                         id: tableFlickable
                         Layout.fillWidth: true
                         Layout.fillHeight: true
@@ -224,7 +224,7 @@ Item {
                                 DIcon {
                                     Layout.alignment: Qt.AlignHCenter
                                     name: contentRoot.packages.length + contentRoot.inputs.length === 0 && (contentRoot.result?.count ?? 0) === 0 ? "check_circle" : "search_off"
-                                    size: 28
+                                    size: Theme.iconSizeLarge
                                     color: Theme.primary
                                 }
 
@@ -319,8 +319,8 @@ Item {
                                             readonly property string newText: isInput ? (modelData.newDate !== "" ? modelData.newRev + "  (" + modelData.newDate.split("T")[0] + ")" : modelData.newRev) : (modelData.kind === "removed" ? "removed" : modelData.new)
 
                                             width: parent.width
-                                            height: rowLayout.implicitHeight + 12
-                                            radius: 6
+                                            height: rowLayout.implicitHeight + Theme.spacingS * 2
+                                            radius: Theme.cornerRadiusS
                                             color: index % 2 === 0 ? Theme.withAlpha(Theme.surfaceContainerHigh, 0.5) : "transparent"
 
                                             MouseArea {
@@ -334,7 +334,7 @@ Item {
                                                 id: rowLayout
 
                                                 anchors.fill: parent
-                                                anchors.margins: 6
+                                                anchors.margins: Theme.spacingS
                                                 spacing: Theme.spacingS
 
                                                 Column {
@@ -379,18 +379,18 @@ Item {
 
                                                 Row {
                                                     Layout.preferredWidth: 150
-                                                    spacing: 6
+                                                    spacing: Theme.spacingXS
 
                                                     DIcon {
                                                         name: "open_in_new"
-                                                        size: 13
+                                                        size: Theme.iconSizeSmall
                                                         color: rowRect.changesUrl !== "" ? Theme.secondary : Theme.withAlpha(Theme.surfaceVariantText, 0.6)
                                                         anchors.verticalCenter: parent.verticalCenter
                                                     }
 
                                                     StyledText {
                                                         anchors.verticalCenter: parent.verticalCenter
-                                                        width: parent.width - 13 - 6
+                                                        width: parent.width - Theme.iconSizeSmall - Theme.spacingXS
                                                         text: rowRect.changesUrl === "" ? (rowRect.isInput ? "No comparison available" : "No changelog") : (rowRect.isInput ? "Compare commits" : contentRoot.changesLabel(rowRect.changesUrl))
                                                         font.pixelSize: Theme.fontSizeSmall
                                                         color: rowRect.changesUrl !== "" ? Theme.secondary : Theme.withAlpha(Theme.surfaceVariantText, 0.6)

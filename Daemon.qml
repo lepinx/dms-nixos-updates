@@ -163,20 +163,66 @@ PluginComponent {
         }
         if (!result || typeof result.checkedAt !== "string") {
             root.lastError = "check script produced no valid JSON (exit " + exitCode + ")";
+            checkTimer.restart();
             root.scheduleRetry();
             return;
         }
         const error = result.error ?? null;
         root.lastError = error ? (error.code + ": " + error.message) : "";
+        // The timer is single shot and must be re-armed after every check,
+        // error or not: a token error would otherwise stop the interval for
+        // good, even after the token is fixed.
+        checkTimer.restart();
         if (!error) {
             root.lastResult = result;
             root.notifyFresh(result);
-            checkTimer.restart();
         } else if (!error.code.startsWith("token_")) {
             // Token errors repeat until the setting is fixed; everything else
             // (offline, nix failure) is worth retrying sooner, like the
             // reference service's 15-minute retry.
             root.scheduleRetry();
+        }
+    }
+
+    // The user's own update (nju, another terminal, the Update button)
+    // rewrites flake.lock, and the count must not keep showing the pre-update
+    // result until the interval. The lock file is watched and a check follows
+    // once the writes settle, like the reference service's 20 s settle delay.
+    property string lockStamp: ""
+    property bool lockTouched: false
+
+    function noteLockText() {
+        const text = flakeLockView.text() ?? "";
+        if (root.lockStamp === "") {
+            // First load: just remember the content the last result was made
+            // from; staleness is the startup check's business.
+            root.lockStamp = text;
+            return;
+        }
+        if (text === root.lockStamp)
+            return;
+        root.lockTouched = true;
+        settleTimer.restart();
+    }
+
+    Timer {
+        id: settleTimer
+        interval: 20 * 1000
+        onTriggered: {
+            if (!root.lockTouched)
+                return;
+            if (root.checking || root.updating) {
+                settleTimer.restart();
+                return;
+            }
+            root.lockTouched = false;
+            const text = flakeLockView.text() ?? "";
+            // The Update button already checks right after it finishes; a
+            // lock whose content matches the stamp was handled there.
+            if (text === root.lockStamp)
+                return;
+            root.lockStamp = text;
+            root.checkNow();
         }
     }
 
@@ -269,9 +315,8 @@ PluginComponent {
         });
     }
 
-    // Panel anchoring, filled by the bar widget before each toggle (the
-    // bitwarden pattern); IPC open/toggle falls back to the last anchor or the
-    // primary screen.
+    // Panel anchoring, filled by the bar widget before each toggle; IPC
+    // open/toggle falls back to the last anchor or the primary screen.
     property var lastAnchor: null
 
     function setAnchor(item, x, y, width, section, screen, position, thickness, spacing, config) {
@@ -428,6 +473,18 @@ PluginComponent {
         id: stateView
         blockLoading: true
         printErrors: false
+    }
+
+    FileView {
+        id: flakeLockView
+        path: root.flakeDir !== "" ? root.flakeDir + "/flake.lock" : ""
+        blockLoading: true
+        blockWrites: true
+        watchChanges: true
+        printErrors: false
+        onFileChanged: flakeLockView.reload()
+        onLoaded: root.noteLockText()
+        onLoadFailed: error => {}
     }
 
     Panel {

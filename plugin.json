@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/duxlabs-dev/dux-shell/master/quickshell/PLUGINS/plugin-schema.json",
   "id": "nixosUpdates",
   "name": "NixOS Updates",
-  "description": "Shows what a NixOS update would bring, like apt list --upgradable: flake inputs with new commits and package version changes, without touching flake.lock. Port of dmopp/nixos-updates (MIT).",
+  "description": "Shows what a NixOS update would bring, like apt list --upgradable: flake inputs with new commits and package version changes, without touching flake.lock. The panel can also run a user-set update command and Nix garbage collection. Port of dmopp/nixos-updates (MIT).",
   "version": "1.0.0",
   "author": "lepinx",
   "license": "MIT",
@@ -18,7 +18,7 @@
     "widget": "./Widget.qml"
   },
   "settings": "./Settings.qml",
-  "requires_dms": ">=2.0.0",
+  "requires_dms": ">=2.2.0",
   "dependencies": [
     "nix",
     "jq",
@@ -28,7 +28,8 @@
     "sed",
     "diffutils",
     "timeout",
-    "systemd"
+    "systemd",
+    "xdg-utils"
   ],
   "permissions": [
     "settings_read",

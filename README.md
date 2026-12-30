@@ -203,7 +203,11 @@ and while the garbage collection runs it says so.
   older than `checkIntervalHours`; then check on that interval.
 - After a failed check it retries every 15 minutes (not for token errors,
   which repeat until the setting is fixed) and keeps showing the last known
-  lists.
+  lists. The regular interval stays armed after every check, failures
+  included.
+- The flake's `flake.lock` is watched: when it changes (an update run in a
+  terminal, `nju`, the Update button), a check follows once the writes settle
+  (20 s), so the count drops without waiting for the interval.
 - Notifications: one desktop notification per fresh result with
   `count > 0` when `notify` is on; deduplicated through the state file.
 - **Update** runs `updateCommand` (set in the plugin settings) inside the
@@ -239,12 +243,13 @@ All handlers return a short status string (`CHECKING`, `OPENED`, `CLOSED`,
 
 `nix` (flakes, `--output-lock-file`/`--reference-lock-file`; tested with Nix
 2.35.6), `jq`, `bash`, coreutils, `grep`, `sed`, `diffutils` (`cmp`),
-`timeout`, and systemd's `systemctl` plus `nix-collect-garbage` (ships with
-`nix`) for **Clean up**.
+`timeout`, `xdg-utils` (`xdg-open` for the changelog and compare links), and
+systemd's `systemctl` plus `nix-collect-garbage` (ships with `nix`) for
+**Clean up**.
 
 ## Deferred from the reference plugin
 
-Not ported unless asked: the "Estimate download size" button
+Not ported from the reference plugin: the "Estimate download size" button
 (`nix build --dry-run`), a standalone Home Manager `homeConfiguration`
-compare, `flake_as_path`, the "restart needed" glyph, Flatpak updates (this
-host has no Flatpak), and tack pin support (no `.tack/` in this flake).
+compare, `flake_as_path`, the "restart needed" glyph, Flatpak updates, and
+tack pin support (a `.tack/pins.lock.json` in the flake directory).

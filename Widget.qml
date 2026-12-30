@@ -18,9 +18,12 @@ PluginComponent {
     readonly property bool hasError: daemon?.hasError ?? false
     readonly property string reason: daemon?.statusText ?? "Never checked"
 
-    // Highlight colour while updates are pending (the reference widget's
-    // "tertiary" default), error colour on a failed check.
-    readonly property color pillColor: hasError ? Theme.error : (count > 0 ? Theme.tertiary : Theme.surfaceText)
+    // Pill colours follow the user's Widget colors setting: the neutral
+    // tokens in the plain state, the active tokens while updates are pending.
+    // Errors keep the theme's error colour; alerts are not user-tinted.
+    readonly property bool active: count > 0 && !hasError
+    readonly property color iconColor: hasError ? Theme.error : (active ? Theme.widgetActiveIconColor : Theme.widgetIconColor)
+    readonly property color countColor: hasError ? Theme.error : (active ? Theme.widgetActiveTextColor : Theme.widgetTextColor)
 
     // Hover state of the pill MouseAreas: the tooltip may only appear while
     // the pointer is actually over the pill. The delay timer is stopped and
@@ -63,8 +66,7 @@ PluginComponent {
         daemon.togglePanel();
     }
 
-    // Tooltip with the reason (pending/error status), following the installed
-    // quickCapture CapturePill hover pattern.
+    // Tooltip with the reason (pending/error status) on hover.
     DTooltip {
         id: pillTooltip
     }
@@ -125,7 +127,7 @@ PluginComponent {
                 DIcon {
                     name: "snowflake"
                     size: root.iconSize > 0 ? root.iconSize : Theme.iconSizeSmall
-                    color: root.pillColor
+                    color: root.iconColor
                     anchors.verticalCenter: parent.verticalCenter
                 }
 
@@ -134,7 +136,7 @@ PluginComponent {
                     text: String(pill.shownCount)
                     font.pixelSize: Theme.barTextSize(root.barThickness, root.barConfig?.fontScale, root.barConfig?.maximizeWidgetText)
                     font.weight: Font.Medium
-                    color: root.pillColor
+                    color: root.countColor
                     anchors.verticalCenter: parent.verticalCenter
                 }
             }
@@ -175,7 +177,7 @@ PluginComponent {
                     Layout.alignment: Qt.AlignHCenter
                     name: "snowflake"
                     size: root.iconSize > 0 ? root.iconSize : Theme.iconSizeSmall
-                    color: root.pillColor
+                    color: root.iconColor
                 }
 
                 StyledText {
@@ -184,7 +186,7 @@ PluginComponent {
                     text: String(vPill.shownCount)
                     font.pixelSize: Theme.fontSizeSmall
                     font.weight: Font.Medium
-                    color: root.pillColor
+                    color: root.countColor
                 }
             }
 

@@ -31,9 +31,8 @@ PluginSettings {
         return value !== undefined ? value : fallback;
     }
 
-    // PluginSettings ships loadValue(key, fallback) and saveValue(key, value)
-    // (see the installed quickCapture SaveTab.qml); save() keeps the local
-    // mirror in sync after the built-in write.
+    // PluginSettings ships loadValue(key, fallback) and saveValue(key, value);
+    // save() keeps the local mirror in sync after the built-in write.
     function save(key, value) {
         saveValue(key, value);
         loadAll();
