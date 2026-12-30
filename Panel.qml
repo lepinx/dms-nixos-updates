@@ -277,8 +277,8 @@ Item {
                                             Rectangle {
                                                 Layout.preferredWidth: Theme.spacingXS
                                                 Layout.fillHeight: true
-                                                Layout.topMargin: 2
-                                                Layout.bottomMargin: 2
+                                                Layout.topMargin: Theme.spacingXXS
+                                                Layout.bottomMargin: Theme.spacingXXS
                                                 radius: Theme.cornerRadiusXXS
                                                 color: modelData.kind === "added" ? Theme.tertiary : (modelData.kind === "removed" ? Theme.error : Theme.primary)
                                             }

@@ -16,6 +16,10 @@ Item {
     property var daemon: null
     property bool shown: false
 
+    // Table column widths follow the popout width instead of pinning pixels.
+    readonly property real versionColumnWidth: Math.max(110, Math.round(panel.popupWidth * 0.22))
+    readonly property real changesColumnWidth: Math.max(130, Math.round(panel.popupWidth * 0.24))
+
     // Search text (compared lower-cased) and kind filter, as in the
     // reference details view.
     property string query: ""
@@ -280,7 +284,7 @@ Item {
                                         }
 
                                         StyledText {
-                                            Layout.preferredWidth: 140
+                                            Layout.preferredWidth: root.versionColumnWidth
                                             text: "Installed"
                                             font.pixelSize: Theme.fontSizeSmall
                                             font.weight: Font.Medium
@@ -288,7 +292,7 @@ Item {
                                         }
 
                                         StyledText {
-                                            Layout.preferredWidth: 140
+                                            Layout.preferredWidth: root.versionColumnWidth
                                             text: "New"
                                             font.pixelSize: Theme.fontSizeSmall
                                             font.weight: Font.Medium
@@ -296,7 +300,7 @@ Item {
                                         }
 
                                         StyledText {
-                                            Layout.preferredWidth: 150
+                                            Layout.preferredWidth: root.changesColumnWidth
                                             text: "Changes"
                                             font.pixelSize: Theme.fontSizeSmall
                                             font.weight: Font.Medium
@@ -361,7 +365,7 @@ Item {
                                                 }
 
                                                 StyledText {
-                                                    Layout.preferredWidth: 140
+                                                    Layout.preferredWidth: root.versionColumnWidth
                                                     text: rowRect.installedText
                                                     font.pixelSize: Theme.fontSizeSmall
                                                     color: Theme.surfaceVariantText
@@ -369,7 +373,7 @@ Item {
                                                 }
 
                                                 StyledText {
-                                                    Layout.preferredWidth: 140
+                                                    Layout.preferredWidth: root.versionColumnWidth
                                                     text: rowRect.newText
                                                     font.pixelSize: Theme.fontSizeSmall
                                                     font.weight: Font.Medium
@@ -378,7 +382,7 @@ Item {
                                                 }
 
                                                 Row {
-                                                    Layout.preferredWidth: 150
+                                                    Layout.preferredWidth: root.changesColumnWidth
                                                     spacing: Theme.spacingXS
 
                                                     DIcon {
