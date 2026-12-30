@@ -126,7 +126,7 @@ Item {
                             DIcon {
                                 name: "snowflake"
                                 size: Theme.iconSize
-                                color: contentRoot.hasError ? Theme.error : ((root.daemon?.pendingCount ?? 0) > 0 ? Theme.tertiary : Theme.primary)
+                                color: contentRoot.hasError ? Theme.error : Theme.primary
                                 anchors.verticalCenter: parent.verticalCenter
                             }
 
@@ -377,7 +377,7 @@ Item {
                                                     text: rowRect.newText
                                                     font.pixelSize: Theme.fontSizeSmall
                                                     font.weight: Font.Medium
-                                                    color: rowRect.isInput ? Theme.primary : (modelData.kind === "removed" ? Theme.error : Theme.tertiary)
+                                                    color: (!rowRect.isInput && modelData.kind === "removed") ? Theme.error : Theme.primary
                                                     elide: Text.ElideMiddle
                                                 }
 

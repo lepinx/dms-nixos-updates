@@ -118,7 +118,7 @@ Item {
                             DIcon {
                                 name: "snowflake"
                                 size: Theme.iconSize
-                                color: contentRoot.hasError ? Theme.error : ((root.daemon?.pendingCount ?? 0) > 0 ? Theme.tertiary : Theme.primary)
+                                color: contentRoot.hasError ? Theme.error : Theme.primary
                                 anchors.verticalCenter: parent.verticalCenter
                             }
 
@@ -280,7 +280,7 @@ Item {
                                                 Layout.topMargin: Theme.spacingXXS
                                                 Layout.bottomMargin: Theme.spacingXXS
                                                 radius: Theme.cornerRadiusXXS
-                                                color: modelData.kind === "added" ? Theme.tertiary : (modelData.kind === "removed" ? Theme.error : Theme.primary)
+                                                color: modelData.kind === "removed" ? Theme.error : Theme.primary
                                             }
 
                                             ColumnLayout {
