@@ -12,6 +12,8 @@ Checking does not touch your configuration: `flake.lock` stays as it is,
 nothing is built or installed, `git` is never run. Updating is up to you,
 through the command you set for the panel's **Update** button.
 
+![NixOS Updates panel with pending package and input updates](screenshot.png)
+
 ## Credit and licence
 
 Port of the Noctalia community plugin
